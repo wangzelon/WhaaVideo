@@ -6,10 +6,17 @@ interface DirectoryItem {
   name: string;
 }
 
+interface LibraryFile {
+  id: string;
+  name: string;
+  previewable: boolean;
+  watchable: boolean;
+}
+
 interface Level {
   accountKind?: string;
   name?: string;
-  files: unknown[];
+  files: LibraryFile[];
   directories: DirectoryItem[];
 }
 
@@ -22,7 +29,7 @@ const token = ref(sessionStorage.getItem("token") ?? "");
 const accountKind = ref("");
 const administrator = computed(() => accountKind.value === "ADMINISTRATOR");
 const opened = ref<DirectoryItem | null>(null);
-const files = ref<unknown[]>([]);
+const files = ref<LibraryFile[]>([]);
 const directories = ref<DirectoryItem[]>([]);
 const empty = computed(() => files.value.length === 0 && directories.value.length === 0);
 
@@ -59,6 +66,8 @@ async function leave(): Promise<void> {
   token.value = "";
   accountKind.value = "";
   opened.value = null;
+  files.value = [];
+  directories.value = [];
   creating.value = false;
   directoryName.value = "";
   password.value = "";
@@ -73,6 +82,8 @@ async function loadHome(): Promise<void> {
     token.value = "";
     accountKind.value = "";
     opened.value = null;
+    files.value = [];
+    directories.value = [];
     sessionStorage.removeItem("token");
     return;
   }
@@ -81,6 +92,35 @@ async function loadHome(): Promise<void> {
   accountKind.value = body.accountKind ?? "";
   files.value = body.files;
   directories.value = body.directories;
+}
+
+async function upload(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const chosen = input.files?.[0];
+  if (!chosen) {
+    return;
+  }
+  error.value = "";
+  const body = new FormData();
+  body.append("file", chosen);
+  if (opened.value) {
+    body.append("directoryId", opened.value.id);
+  }
+  const response = await fetch("/files", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token.value}` },
+    body,
+  });
+  input.value = "";
+  if (!response.ok) {
+    error.value = "文件没有入库";
+    return;
+  }
+  if (opened.value) {
+    await openDirectory(opened.value);
+    return;
+  }
+  await loadHome();
 }
 
 async function createDirectory(): Promise<void> {
@@ -153,6 +193,9 @@ onMounted(() => {
     <section v-else class="card">
       <h1>{{ opened ? opened.name : "首页" }}</h1>
       <p v-if="empty">{{ opened ? "这一层是空的" : "还没有文件" }}</p>
+      <ul v-if="files.length > 0" class="files">
+        <li v-for="file in files" :key="file.id">{{ file.name }}</li>
+      </ul>
       <div v-if="directories.length > 0" class="directories">
         <button
           v-for="directory in directories"
@@ -166,9 +209,12 @@ onMounted(() => {
       </div>
       <div v-if="administrator && !opened" class="actions">
         <button type="button" @click="creating = true">新建目录</button>
-        <button type="button">上传</button>
         <button type="button">来源</button>
       </div>
+      <label v-if="administrator" class="upload">
+        {{ opened ? "上传" : "放进根目录" }}
+        <input name="file" type="file" @change="upload" />
+      </label>
       <form v-if="creating && !opened" class="create" @submit.prevent="createDirectory">
         <label>
           目录名称
@@ -234,9 +280,21 @@ button {
   cursor: pointer;
 }
 
-.actions {
+.actions,
+.files {
   display: flex;
   gap: 0.5rem;
+}
+
+.files {
+  flex-direction: column;
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.upload {
+  display: grid;
+  gap: 0.35rem;
 }
 
 .directories {

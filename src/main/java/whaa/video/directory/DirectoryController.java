@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import whaa.video.file.FileViews;
+import whaa.video.file.LibraryFileRepository;
 
 @RestController
 public class DirectoryController {
@@ -22,9 +24,11 @@ public class DirectoryController {
     private static final Logger log = LoggerFactory.getLogger(DirectoryController.class);
 
     private final DirectoryRepository directories;
+    private final LibraryFileRepository files;
 
-    public DirectoryController(DirectoryRepository directories) {
+    public DirectoryController(DirectoryRepository directories, LibraryFileRepository files) {
         this.directories = directories;
+        this.files = files;
     }
 
     @PostMapping("/directories")
@@ -49,7 +53,10 @@ public class DirectoryController {
         List<Map<String, String>> children = DirectoryNames.byPinyin(directories.findByParent(directory)).stream()
                 .map(DirectoryNames::listed)
                 .toList();
-        return Map.of("name", directory.name(), "files", List.of(), "directories", children);
+        List<Map<String, Object>> directFiles = files.findByDirectoryOrderByIngestedAtDesc(directory).stream()
+                .map(FileViews::listed)
+                .toList();
+        return Map.of("name", directory.name(), "files", directFiles, "directories", children);
     }
 
     public record CreateDirectory(@NotBlank String name) {}

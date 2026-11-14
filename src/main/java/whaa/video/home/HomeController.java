@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.RestController;
 import whaa.video.directory.Directory;
 import whaa.video.directory.DirectoryNames;
 import whaa.video.directory.DirectoryRepository;
+import whaa.video.file.FileViews;
+import whaa.video.file.LibraryFileRepository;
 import whaa.video.login.LoginToken;
 import whaa.video.login.LoginTokenFilter;
 
@@ -15,9 +17,11 @@ import whaa.video.login.LoginTokenFilter;
 public class HomeController {
 
     private final DirectoryRepository directories;
+    private final LibraryFileRepository files;
 
-    public HomeController(DirectoryRepository directories) {
+    public HomeController(DirectoryRepository directories, LibraryFileRepository files) {
         this.directories = directories;
+        this.files = files;
     }
 
     @GetMapping("/home")
@@ -27,9 +31,12 @@ public class HomeController {
         List<Map<String, String>> firstLevel = DirectoryNames.byPinyin(directories.findByParent(root)).stream()
                 .map(DirectoryNames::listed)
                 .toList();
+        List<Map<String, Object>> latest = files.findAllByOrderByIngestedAtDesc().stream()
+                .map(FileViews::listed)
+                .toList();
         return Map.of(
                 "accountKind", token.account().kind().name(),
-                "files", List.of(),
+                "files", latest,
                 "directories", firstLevel);
     }
 }

@@ -56,11 +56,18 @@ services:
       SPRING_DATASOURCE_PASSWORD: whaa
       WHAA_BOOTSTRAP_LOGIN_NAME: admin
       WHAA_BOOTSTRAP_PASSWORD: correct-password
+      WHAA_STORAGE_ENDPOINT: http://minio:9000
+      WHAA_STORAGE_BUCKET: whaavideo
+      WHAA_STORAGE_ACCESS_KEY: whaa
+      WHAA_STORAGE_SECRET_KEY: whaa-whaa-whaa
+      WHAA_STORAGE_REGION: us-east-1
     ports:
       - "8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
 
   web:
     build: ./web
