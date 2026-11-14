@@ -1,20 +1,30 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 
-interface Home {
-  accountKind: string;
+interface DirectoryItem {
+  id: string;
+  name: string;
+}
+
+interface Level {
+  accountKind?: string;
+  name?: string;
   files: unknown[];
-  directories: unknown[];
+  directories: DirectoryItem[];
 }
 
 const loginName = ref("");
 const password = ref("");
+const directoryName = ref("");
+const creating = ref(false);
 const error = ref("");
 const token = ref(sessionStorage.getItem("token") ?? "");
 const accountKind = ref("");
 const administrator = computed(() => accountKind.value === "ADMINISTRATOR");
+const opened = ref<DirectoryItem | null>(null);
 const files = ref<unknown[]>([]);
-const directories = ref<unknown[]>([]);
+const directories = ref<DirectoryItem[]>([]);
+const empty = computed(() => files.value.length === 0 && directories.value.length === 0);
 
 async function enter(): Promise<void> {
   error.value = "";
@@ -48,6 +58,9 @@ async function leave(): Promise<void> {
   }
   token.value = "";
   accountKind.value = "";
+  opened.value = null;
+  creating.value = false;
+  directoryName.value = "";
   password.value = "";
   sessionStorage.removeItem("token");
 }
@@ -59,11 +72,58 @@ async function loadHome(): Promise<void> {
   if (response.status === 401) {
     token.value = "";
     accountKind.value = "";
+    opened.value = null;
     sessionStorage.removeItem("token");
     return;
   }
-  const body = (await response.json()) as Home;
-  accountKind.value = body.accountKind;
+  const body = (await response.json()) as Level;
+  opened.value = null;
+  accountKind.value = body.accountKind ?? "";
+  files.value = body.files;
+  directories.value = body.directories;
+}
+
+async function createDirectory(): Promise<void> {
+  error.value = "";
+  const response = await fetch("/directories", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token.value}`,
+    },
+    body: JSON.stringify({ name: directoryName.value }),
+  });
+  if (response.status === 409) {
+    error.value = "同一层已经有这个目录";
+    return;
+  }
+  if (!response.ok) {
+    error.value = "目录没有建成";
+    return;
+  }
+  directoryName.value = "";
+  creating.value = false;
+  await loadHome();
+}
+
+async function openDirectory(directory: DirectoryItem): Promise<void> {
+  error.value = "";
+  const response = await fetch(`/directories/${directory.id}`, {
+    headers: { Authorization: `Bearer ${token.value}` },
+  });
+  if (response.status === 401) {
+    token.value = "";
+    accountKind.value = "";
+    opened.value = null;
+    sessionStorage.removeItem("token");
+    return;
+  }
+  if (!response.ok) {
+    error.value = "目录没有打开";
+    return;
+  }
+  const body = (await response.json()) as Level;
+  opened.value = { id: directory.id, name: body.name ?? directory.name };
   files.value = body.files;
   directories.value = body.directories;
 }
@@ -91,14 +151,33 @@ onMounted(() => {
       <button type="submit">登录</button>
     </form>
     <section v-else class="card">
-      <h1>首页</h1>
-      <p v-if="files.length === 0 && directories.length === 0">还没有文件</p>
-      <div v-if="administrator" class="actions">
-        <button type="button">新建目录</button>
+      <h1>{{ opened ? opened.name : "首页" }}</h1>
+      <p v-if="empty">{{ opened ? "这一层是空的" : "还没有文件" }}</p>
+      <div v-if="directories.length > 0" class="directories">
+        <button
+          v-for="directory in directories"
+          :key="directory.id"
+          type="button"
+          class="directory"
+          @click="openDirectory(directory)"
+        >
+          {{ directory.name }}
+        </button>
+      </div>
+      <div v-if="administrator && !opened" class="actions">
+        <button type="button" @click="creating = true">新建目录</button>
         <button type="button">上传</button>
         <button type="button">来源</button>
       </div>
+      <form v-if="creating && !opened" class="create" @submit.prevent="createDirectory">
+        <label>
+          目录名称
+          <input v-model="directoryName" name="directoryName" required />
+        </label>
+        <button type="submit">创建</button>
+      </form>
       <p v-if="error" class="error">{{ error }}</p>
+      <button v-if="opened" type="button" class="directory" @click="loadHome">返回首页</button>
       <button type="button" @click="leave">退出</button>
     </section>
   </main>
@@ -158,6 +237,23 @@ button {
 .actions {
   display: flex;
   gap: 0.5rem;
+}
+
+.directories {
+  display: grid;
+  gap: 0.4rem;
+}
+
+button.directory {
+  background: transparent;
+  color: #1c1917;
+  border: 1px solid #e7e0d4;
+  text-align: left;
+}
+
+.create {
+  display: grid;
+  gap: 0.6rem;
 }
 
 .error {

@@ -58,7 +58,7 @@ public class LoginTokenFilter extends OncePerRequestFilter {
     }
 
     private static boolean requiresLogin(HttpServletRequest request) {
-        if ("/home".equals(path(request))) {
+        if ("/home".equals(path(request)) || path(request).startsWith("/directories")) {
             return true;
         }
         if (requiresAdministrator(request)) {

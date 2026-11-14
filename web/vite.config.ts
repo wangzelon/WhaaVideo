@@ -7,6 +7,7 @@ export default defineConfig({
     proxy: {
       "/logins": "http://localhost:8080",
       "/home": "http://localhost:8080",
+      "/directories": "http://localhost:8080",
     },
   },
 });
