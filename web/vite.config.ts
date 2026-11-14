@@ -1,0 +1,12 @@
+import { defineConfig } from "vite";
+import vue from "@vitejs/plugin-vue";
+
+export default defineConfig({
+  plugins: [vue()],
+  server: {
+    proxy: {
+      "/logins": "http://localhost:8080",
+      "/home": "http://localhost:8080",
+    },
+  },
+});
