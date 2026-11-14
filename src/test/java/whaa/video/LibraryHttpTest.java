@@ -1,7 +1,10 @@
 package whaa.video;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +38,62 @@ class LibraryHttpTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(tokenOf(response)).isNotBlank();
+    }
+
+    @Test
+    @DisplayName("登录从这次起 72 小时后结束")
+    void loginLastsSeventyTwoHours() {
+        ResponseEntity<Map> response = postLogin("admin", "correct-password");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        Instant expiresAt = Instant.parse((String) response.getBody().get("expiresAt"));
+        assertThat(expiresAt).isCloseTo(Instant.now().plus(72, ChronoUnit.HOURS), within(5, ChronoUnit.SECONDS));
+    }
+
+    @Test
+    @DisplayName("带着登录的请求把到期时间改到这次请求之后的 72 小时")
+    void authenticatedRequestRenewsTheLogin() throws Exception {
+        ResponseEntity<Map> login = postLogin("admin", "correct-password");
+        Instant originalExpiry = Instant.parse((String) login.getBody().get("expiresAt"));
+        Thread.sleep(1100);
+
+        ResponseEntity<Map> home = home(tokenOf(login));
+
+        assertThat(home.getStatusCode()).isEqualTo(HttpStatus.OK);
+        Instant renewed = Instant.parse(home.getHeaders().getFirst("X-Login-Expires-At"));
+        assertThat(renewed).isAfter(originalExpiry);
+        assertThat(renewed).isCloseTo(Instant.now().plus(72, ChronoUnit.HOURS), within(5, ChronoUnit.SECONDS));
+    }
+
+    @Test
+    @DisplayName("带着登录去访问别的地址，也会把到期时间改到这次请求之后的 72 小时")
+    void anyRequestCarryingTheLoginRenewsIt() throws Exception {
+        ResponseEntity<Map> login = postLogin("admin", "correct-password");
+        Instant originalExpiry = Instant.parse((String) login.getBody().get("expiresAt"));
+        Thread.sleep(1100);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(tokenOf(login));
+
+        ResponseEntity<String> other =
+                http.exchange("/registrations", HttpMethod.GET, new HttpEntity<>(headers), String.class);
+
+        assertThat(other.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        Instant renewed = Instant.parse(other.getHeaders().getFirst("X-Login-Expires-At"));
+        assertThat(renewed).isAfter(originalExpiry);
+        assertThat(renewed).isCloseTo(Instant.now().plus(72, ChronoUnit.HOURS), within(5, ChronoUnit.SECONDS));
+    }
+
+    @Test
+    @DisplayName("退出只结束这一次登录，另一个端继续有效")
+    void logoutEndsOnlyThatLogin() {
+        String phone = tokenOf(postLogin("admin", "correct-password"));
+        String web = tokenOf(postLogin("admin", "correct-password"));
+
+        ResponseEntity<Void> logout = logout(phone);
+
+        assertThat(logout.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(home(phone).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(home(web).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     @Test
@@ -74,6 +133,18 @@ class LibraryHttpTest {
         ResponseEntity<String> response = http.getForEntity("/home", String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    private ResponseEntity<Void> logout(String token) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        return http.exchange("/logins/current", HttpMethod.DELETE, new HttpEntity<>(headers), Void.class);
+    }
+
+    private ResponseEntity<Map> home(String token) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        return http.exchange("/home", HttpMethod.GET, new HttpEntity<>(headers), Map.class);
     }
 
     private ResponseEntity<Map> postLogin(String loginName, String password) {

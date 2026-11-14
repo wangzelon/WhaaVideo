@@ -33,6 +33,21 @@ async function enter(): Promise<void> {
   await loadHome();
 }
 
+async function leave(): Promise<void> {
+  error.value = "";
+  const response = await fetch("/logins/current", {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token.value}` },
+  });
+  if (!response.ok && response.status !== 401) {
+    error.value = "退出没有完成";
+    return;
+  }
+  token.value = "";
+  password.value = "";
+  sessionStorage.removeItem("token");
+}
+
 async function loadHome(): Promise<void> {
   const response = await fetch("/home", {
     headers: { Authorization: `Bearer ${token.value}` },
@@ -72,6 +87,8 @@ onMounted(() => {
     <section v-else class="card">
       <h1>首页</h1>
       <p v-if="files.length === 0 && directories.length === 0">还没有文件</p>
+      <p v-if="error" class="error">{{ error }}</p>
+      <button type="button" @click="leave">退出</button>
     </section>
   </main>
 </template>
