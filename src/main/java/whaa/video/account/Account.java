@@ -38,4 +38,8 @@ public class Account {
     public String passwordHash() {
         return passwordHash;
     }
+
+    public AccountKind kind() {
+        return kind;
+    }
 }

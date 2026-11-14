@@ -10,11 +10,15 @@ import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
+import whaa.video.account.AccountKind;
 
 @Component
 public class LoginTokenFilter extends OncePerRequestFilter {
 
-    static final String CURRENT_LOGIN = "whaa.currentLogin";
+    public static final String CURRENT_LOGIN = "whaa.currentLogin";
+
+    private static final UrlPathHelper PATHS = new UrlPathHelper();
 
     private final LoginTokenRepository tokens;
     private final LoginDeadline deadline;
@@ -42,18 +46,37 @@ public class LoginTokenFilter extends OncePerRequestFilter {
                 response.setHeader("X-Login-Expires-At", expiresAt.toString());
             }
         }
+        if (open && requiresAdministrator(request) && token.account().kind() != AccountKind.ADMINISTRATOR) {
+            response.sendError(HttpServletResponse.SC_FORBIDDEN);
+            return;
+        }
         chain.doFilter(request, response);
     }
 
     private static boolean endsCurrentLogin(HttpServletRequest request) {
-        return "/logins/current".equals(request.getRequestURI()) && "DELETE".equals(request.getMethod());
+        return "/logins/current".equals(path(request)) && "DELETE".equals(request.getMethod());
     }
 
     private static boolean requiresLogin(HttpServletRequest request) {
-        if ("/home".equals(request.getRequestURI())) {
+        if ("/home".equals(path(request))) {
             return true;
         }
-        return "/logins/current".equals(request.getRequestURI()) && "DELETE".equals(request.getMethod());
+        if (requiresAdministrator(request)) {
+            return true;
+        }
+        return endsCurrentLogin(request);
+    }
+
+    private static boolean requiresAdministrator(HttpServletRequest request) {
+        if (!"POST".equals(request.getMethod())) {
+            return false;
+        }
+        String path = path(request);
+        return "/accounts".equals(path) || "/directories".equals(path) || "/files".equals(path) || "/sources".equals(path);
+    }
+
+    private static String path(HttpServletRequest request) {
+        return PATHS.getPathWithinApplication(request);
     }
 
     private LoginToken currentLogin(HttpServletRequest request) {

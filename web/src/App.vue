@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 
 interface Home {
+  accountKind: string;
   files: unknown[];
   directories: unknown[];
 }
@@ -10,6 +11,8 @@ const loginName = ref("");
 const password = ref("");
 const error = ref("");
 const token = ref(sessionStorage.getItem("token") ?? "");
+const accountKind = ref("");
+const administrator = computed(() => accountKind.value === "ADMINISTRATOR");
 const files = ref<unknown[]>([]);
 const directories = ref<unknown[]>([]);
 
@@ -44,6 +47,7 @@ async function leave(): Promise<void> {
     return;
   }
   token.value = "";
+  accountKind.value = "";
   password.value = "";
   sessionStorage.removeItem("token");
 }
@@ -54,10 +58,12 @@ async function loadHome(): Promise<void> {
   });
   if (response.status === 401) {
     token.value = "";
+    accountKind.value = "";
     sessionStorage.removeItem("token");
     return;
   }
   const body = (await response.json()) as Home;
+  accountKind.value = body.accountKind;
   files.value = body.files;
   directories.value = body.directories;
 }
@@ -87,6 +93,11 @@ onMounted(() => {
     <section v-else class="card">
       <h1>首页</h1>
       <p v-if="files.length === 0 && directories.length === 0">还没有文件</p>
+      <div v-if="administrator" class="actions">
+        <button type="button">新建目录</button>
+        <button type="button">上传</button>
+        <button type="button">来源</button>
+      </div>
       <p v-if="error" class="error">{{ error }}</p>
       <button type="button" @click="leave">退出</button>
     </section>
@@ -142,6 +153,11 @@ button {
   background: #1c1917;
   color: #fffdf8;
   cursor: pointer;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
 }
 
 .error {
