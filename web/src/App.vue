@@ -11,6 +11,7 @@ interface LibraryFile {
   name: string;
   previewable: boolean;
   watchable: boolean;
+  tags: string[];
 }
 
 interface Level {
@@ -24,6 +25,9 @@ const loginName = ref("");
 const password = ref("");
 const directoryName = ref("");
 const nextName = ref("");
+const query = ref("");
+const searching = ref(false);
+const tagDrafts = ref<Record<string, string>>({});
 const creating = ref(false);
 const error = ref("");
 const token = ref(sessionStorage.getItem("token") ?? "");
@@ -72,6 +76,9 @@ async function leave(): Promise<void> {
   creating.value = false;
   directoryName.value = "";
   nextName.value = "";
+  query.value = "";
+  searching.value = false;
+  tagDrafts.value = {};
   password.value = "";
   sessionStorage.removeItem("token");
 }
@@ -91,9 +98,58 @@ async function loadHome(): Promise<void> {
   }
   const body = (await response.json()) as Level;
   opened.value = null;
+  searching.value = false;
   accountKind.value = body.accountKind ?? "";
   files.value = body.files;
   directories.value = body.directories;
+}
+
+async function runSearch(): Promise<void> {
+  error.value = "";
+  const text = query.value.trim();
+  if (!text) {
+    error.value = "请输入要搜索的文字";
+    return;
+  }
+  const response = await fetch(`/search?text=${encodeURIComponent(text)}`, {
+    headers: { Authorization: `Bearer ${token.value}` },
+  });
+  if (response.status === 401) {
+    token.value = "";
+    accountKind.value = "";
+    sessionStorage.removeItem("token");
+    return;
+  }
+  if (!response.ok) {
+    error.value = "没有搜到";
+    return;
+  }
+  const body = (await response.json()) as { files: LibraryFile[] };
+  opened.value = null;
+  searching.value = true;
+  files.value = body.files;
+  directories.value = [];
+}
+
+async function writeTags(file: LibraryFile): Promise<void> {
+  error.value = "";
+  const raw = tagDrafts.value[file.id] ?? file.tags.join(" ");
+  const tags = raw.split(/[\s,，]+/).filter((word) => word.trim().length > 0);
+  const response = await fetch(`/files/${file.id}/tags`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token.value}`,
+    },
+    body: JSON.stringify({ tags }),
+  });
+  if (!response.ok) {
+    error.value = "标签没有写上";
+    return;
+  }
+  const saved = (await response.json()) as LibraryFile;
+  files.value = files.value.map((item) => (item.id === saved.id ? saved : item));
+  delete tagDrafts.value[file.id];
 }
 
 async function upload(event: Event): Promise<void> {
@@ -211,6 +267,10 @@ async function removeFile(file: LibraryFile): Promise<void> {
     await openDirectory(opened.value);
     return;
   }
+  if (searching.value) {
+    files.value = files.value.filter((item) => item.id !== file.id);
+    return;
+  }
   await loadHome();
 }
 
@@ -251,6 +311,7 @@ async function openDirectory(directory: DirectoryItem): Promise<void> {
   }
   const body = (await response.json()) as Level;
   opened.value = { id: directory.id, name: body.name ?? directory.name };
+  searching.value = false;
   files.value = body.files;
   directories.value = body.directories;
 }
@@ -278,13 +339,30 @@ onMounted(() => {
       <button type="submit">登录</button>
     </form>
     <section v-else class="card">
-      <h1>{{ opened ? opened.name : "首页" }}</h1>
-      <p v-if="empty">{{ opened ? "这一层是空的" : "还没有文件" }}</p>
+      <h1>{{ searching ? "搜索" : opened ? opened.name : "首页" }}</h1>
+      <form class="create" @submit.prevent="runSearch">
+        <label>
+          搜索
+          <input v-model="query" name="query" />
+        </label>
+        <button type="submit">搜索</button>
+      </form>
+      <p v-if="empty">{{ searching ? "没有符合的文件" : opened ? "这一层是空的" : "还没有文件" }}</p>
       <ul v-if="files.length > 0" class="files">
         <li v-for="file in files" :key="file.id">
           <span>{{ file.name }}</span>
+          <span v-if="file.tags.length > 0">{{ file.tags.join(" ") }}</span>
           <button v-if="administrator" type="button" @click="removeFile(file)">删除</button>
           <button v-if="administrator && opened" type="button" @click="moveFileToRoot(file)">移到根目录</button>
+          <form v-if="administrator" class="tags" @submit.prevent="writeTags(file)">
+            <input
+              :value="tagDrafts[file.id] ?? file.tags.join(' ')"
+              name="tags"
+              aria-label="标签"
+              @input="tagDrafts[file.id] = ($event.target as HTMLInputElement).value"
+            />
+            <button type="submit">写标签</button>
+          </form>
         </li>
       </ul>
       <div v-if="directories.length > 0" class="directories">
@@ -322,7 +400,7 @@ onMounted(() => {
         <button type="submit">创建</button>
       </form>
       <p v-if="error" class="error">{{ error }}</p>
-      <button v-if="opened" type="button" class="directory" @click="loadHome">返回首页</button>
+      <button v-if="opened || searching" type="button" class="directory" @click="loadHome">返回首页</button>
       <button type="button" @click="leave">退出</button>
     </section>
   </main>
@@ -392,10 +470,12 @@ button {
   list-style: none;
 }
 
-.files li {
+.files li,
+.tags {
   display: flex;
   gap: 0.4rem;
   align-items: center;
+  flex-wrap: wrap;
 }
 
 .files button {

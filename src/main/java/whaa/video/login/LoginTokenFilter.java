@@ -58,7 +58,12 @@ public class LoginTokenFilter extends OncePerRequestFilter {
     }
 
     private static boolean requiresLogin(HttpServletRequest request) {
-        if ("/home".equals(path(request)) || path(request).startsWith("/directories")) {
+        String path = path(request);
+        if ("/home".equals(path)
+                || "/search".equals(path)
+                || "/tags".equals(path)
+                || path.startsWith("/directories")
+                || path.startsWith("/files")) {
             return true;
         }
         if (requiresAdministrator(request)) {
@@ -72,6 +77,9 @@ public class LoginTokenFilter extends OncePerRequestFilter {
         String path = path(request);
         if ("POST".equals(method)) {
             return "/accounts".equals(path) || "/directories".equals(path) || "/files".equals(path) || "/sources".equals(path);
+        }
+        if ("PUT".equals(method) && path.startsWith("/files/")) {
+            return true;
         }
         if ("PATCH".equals(method) || "DELETE".equals(method)) {
             return path.startsWith("/directories/") || path.startsWith("/files/");

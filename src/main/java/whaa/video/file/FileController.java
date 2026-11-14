@@ -3,6 +3,7 @@ package whaa.video.file;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -82,6 +84,17 @@ public class FileController {
         return FileViews.listed(files.save(file));
     }
 
+    @PutMapping("/files/{id}/tags")
+    public Map<String, Object> writeTags(@PathVariable UUID id, @RequestBody WriteTags request) {
+        if (request.tags() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        file.replaceTags(TagWords.distinct(request.tags()));
+        log.info("Wrote tags on {}", file.name());
+        return FileViews.listed(files.save(file));
+    }
+
     @DeleteMapping("/files/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable UUID id) {
@@ -90,6 +103,8 @@ public class FileController {
     }
 
     public record ChangeFile(String name, String directoryId) {}
+
+    public record WriteTags(List<String> tags) {}
 
     private Directory directory(UUID directoryId) {
         if (directoryId == null) {

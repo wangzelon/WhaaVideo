@@ -12,6 +12,7 @@ public final class FileViews {
                 "name", file.name(),
                 "ingestedAt", file.ingestedAt().toString(),
                 "previewable", file.previewable(),
-                "watchable", file.watchable());
+                "watchable", file.watchable(),
+                "tags", file.tags());
     }
 }
