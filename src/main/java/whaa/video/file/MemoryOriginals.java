@@ -15,4 +15,9 @@ class MemoryOriginals implements Originals {
     public void put(String key, byte[] body) {
         stored.put(key, body.clone());
     }
+
+    @Override
+    public void remove(String key) {
+        stored.remove(key);
+    }
 }

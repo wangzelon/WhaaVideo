@@ -30,6 +30,8 @@ public class LibraryFile {
     @Column(nullable = false)
     private String objectKey;
 
+    private String playbackKey;
+
     protected LibraryFile() {}
 
     public LibraryFile(String name, Directory directory, Instant ingestedAt, String objectKey) {
@@ -50,6 +52,22 @@ public class LibraryFile {
 
     public Instant ingestedAt() {
         return ingestedAt;
+    }
+
+    public String objectKey() {
+        return objectKey;
+    }
+
+    public String playbackKey() {
+        return playbackKey;
+    }
+
+    public void rename(String name) {
+        this.name = name;
+    }
+
+    public void moveTo(Directory directory) {
+        this.directory = directory;
     }
 
     public boolean previewable() {

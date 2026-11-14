@@ -68,11 +68,15 @@ public class LoginTokenFilter extends OncePerRequestFilter {
     }
 
     private static boolean requiresAdministrator(HttpServletRequest request) {
-        if (!"POST".equals(request.getMethod())) {
-            return false;
-        }
+        String method = request.getMethod();
         String path = path(request);
-        return "/accounts".equals(path) || "/directories".equals(path) || "/files".equals(path) || "/sources".equals(path);
+        if ("POST".equals(method)) {
+            return "/accounts".equals(path) || "/directories".equals(path) || "/files".equals(path) || "/sources".equals(path);
+        }
+        if ("PATCH".equals(method) || "DELETE".equals(method)) {
+            return path.startsWith("/directories/") || path.startsWith("/files/");
+        }
+        return false;
     }
 
     private static String path(HttpServletRequest request) {

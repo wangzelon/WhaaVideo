@@ -23,6 +23,7 @@ interface Level {
 const loginName = ref("");
 const password = ref("");
 const directoryName = ref("");
+const nextName = ref("");
 const creating = ref(false);
 const error = ref("");
 const token = ref(sessionStorage.getItem("token") ?? "");
@@ -70,6 +71,7 @@ async function leave(): Promise<void> {
   directories.value = [];
   creating.value = false;
   directoryName.value = "";
+  nextName.value = "";
   password.value = "";
   sessionStorage.removeItem("token");
 }
@@ -131,7 +133,10 @@ async function createDirectory(): Promise<void> {
       "Content-Type": "application/json",
       Authorization: `Bearer ${token.value}`,
     },
-    body: JSON.stringify({ name: directoryName.value }),
+    body: JSON.stringify({
+      name: directoryName.value,
+      ...(opened.value ? { parentId: opened.value.id } : {}),
+    }),
   });
   if (response.status === 409) {
     error.value = "同一层已经有这个目录";
@@ -143,7 +148,89 @@ async function createDirectory(): Promise<void> {
   }
   directoryName.value = "";
   creating.value = false;
+  if (opened.value) {
+    await openDirectory(opened.value);
+    return;
+  }
   await loadHome();
+}
+
+async function renameOpened(): Promise<void> {
+  if (!opened.value) {
+    return;
+  }
+  error.value = "";
+  const response = await fetch(`/directories/${opened.value.id}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token.value}`,
+    },
+    body: JSON.stringify({ name: nextName.value }),
+  });
+  if (response.status === 409) {
+    error.value = "同一层已经有这个目录";
+    return;
+  }
+  if (!response.ok) {
+    error.value = "目录没有改名";
+    return;
+  }
+  const current = opened.value;
+  nextName.value = "";
+  await openDirectory(current);
+}
+
+async function removeOpened(): Promise<void> {
+  if (!opened.value) {
+    return;
+  }
+  error.value = "";
+  const response = await fetch(`/directories/${opened.value.id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token.value}` },
+  });
+  if (!response.ok) {
+    error.value = "目录没有删除";
+    return;
+  }
+  await loadHome();
+}
+
+async function removeFile(file: LibraryFile): Promise<void> {
+  error.value = "";
+  const response = await fetch(`/files/${file.id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token.value}` },
+  });
+  if (!response.ok) {
+    error.value = "文件没有删除";
+    return;
+  }
+  if (opened.value) {
+    await openDirectory(opened.value);
+    return;
+  }
+  await loadHome();
+}
+
+async function moveFileToRoot(file: LibraryFile): Promise<void> {
+  error.value = "";
+  const response = await fetch(`/files/${file.id}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token.value}`,
+    },
+    body: JSON.stringify({ directoryId: "root" }),
+  });
+  if (!response.ok) {
+    error.value = "文件没有移动";
+    return;
+  }
+  if (opened.value) {
+    await openDirectory(opened.value);
+  }
 }
 
 async function openDirectory(directory: DirectoryItem): Promise<void> {
@@ -194,7 +281,11 @@ onMounted(() => {
       <h1>{{ opened ? opened.name : "首页" }}</h1>
       <p v-if="empty">{{ opened ? "这一层是空的" : "还没有文件" }}</p>
       <ul v-if="files.length > 0" class="files">
-        <li v-for="file in files" :key="file.id">{{ file.name }}</li>
+        <li v-for="file in files" :key="file.id">
+          <span>{{ file.name }}</span>
+          <button v-if="administrator" type="button" @click="removeFile(file)">删除</button>
+          <button v-if="administrator && opened" type="button" @click="moveFileToRoot(file)">移到根目录</button>
+        </li>
       </ul>
       <div v-if="directories.length > 0" class="directories">
         <button
@@ -207,15 +298,23 @@ onMounted(() => {
           {{ directory.name }}
         </button>
       </div>
-      <div v-if="administrator && !opened" class="actions">
+      <div v-if="administrator" class="actions">
+        <button v-if="!opened" type="button">来源</button>
         <button type="button" @click="creating = true">新建目录</button>
-        <button type="button">来源</button>
+        <button v-if="opened" type="button" @click="removeOpened">删除目录</button>
       </div>
+      <form v-if="administrator && opened" class="create" @submit.prevent="renameOpened">
+        <label>
+          新名称
+          <input v-model="nextName" name="nextName" required />
+        </label>
+        <button type="submit">改名</button>
+      </form>
       <label v-if="administrator" class="upload">
         {{ opened ? "上传" : "放进根目录" }}
         <input name="file" type="file" @change="upload" />
       </label>
-      <form v-if="creating && !opened" class="create" @submit.prevent="createDirectory">
+      <form v-if="creating" class="create" @submit.prevent="createDirectory">
         <label>
           目录名称
           <input v-model="directoryName" name="directoryName" required />
@@ -289,7 +388,21 @@ button {
 .files {
   flex-direction: column;
   margin: 0;
-  padding-left: 1.1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.files li {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.files button {
+  padding: 0.25rem 0.45rem;
+  background: transparent;
+  color: #1c1917;
+  border: 1px solid #e7e0d4;
 }
 
 .upload {

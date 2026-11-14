@@ -49,4 +49,20 @@ public class Directory {
     public String name() {
         return name;
     }
+
+    public boolean isRoot() {
+        return root;
+    }
+
+    public Directory parent() {
+        return parent;
+    }
+
+    public void rename(String name) {
+        this.name = name;
+    }
+
+    public void moveTo(Directory parent) {
+        this.parent = parent;
+    }
 }
