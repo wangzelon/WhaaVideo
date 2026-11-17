@@ -6,6 +6,9 @@ RUN mvn -q -DskipTests package
 
 FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/target/whaa-video-*.jar /app/app.jar
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

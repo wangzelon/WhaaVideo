@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Column;
 import java.util.UUID;
 
 @Entity
@@ -27,6 +28,9 @@ public class Account {
     @Column(nullable = false)
     private AccountKind kind;
 
+    @Column
+    private Boolean enabled = true;
+
     protected Account() {}
 
     public Account(String loginName, String passwordHash, AccountKind kind) {
@@ -39,7 +43,16 @@ public class Account {
         return passwordHash;
     }
 
+    public UUID id() { return id; }
+    public String loginName() { return loginName; }
+    public boolean enabled() { return enabled == null || enabled; }
+
     public AccountKind kind() {
         return kind;
     }
+
+    public void changeLoginName(String loginName) { this.loginName = loginName; }
+    public void changePasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+    public void changeKind(AccountKind kind) { this.kind = kind; }
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
 }

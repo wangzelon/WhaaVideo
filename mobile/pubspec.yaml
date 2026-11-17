@@ -1,0 +1,22 @@
+name: whaa_video_mobile
+description: WhaaVideo shared library mobile client
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  http: ^1.6.0
+  material_ui: ^1.11.0
+  video_player: 2.14.1
+  webview_flutter: 4.14.1
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

@@ -1,5 +1,6 @@
 package whaa.video.directory;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
@@ -22,6 +23,9 @@ import whaa.video.file.FileRemoval;
 import whaa.video.file.FileViews;
 import whaa.video.file.LibraryFile;
 import whaa.video.file.LibraryFileRepository;
+import whaa.video.login.LoginToken;
+import whaa.video.login.LoginTokenFilter;
+import whaa.video.source.IngestSourceRepository;
 
 @RestController
 public class DirectoryController {
@@ -31,12 +35,14 @@ public class DirectoryController {
     private final DirectoryRepository directories;
     private final LibraryFileRepository files;
     private final FileRemoval removal;
+    private final IngestSourceRepository sources;
 
     public DirectoryController(
-            DirectoryRepository directories, LibraryFileRepository files, FileRemoval removal) {
+            DirectoryRepository directories, LibraryFileRepository files, FileRemoval removal, IngestSourceRepository sources) {
         this.directories = directories;
         this.files = files;
         this.removal = removal;
+        this.sources = sources;
     }
 
     @PostMapping("/directories")
@@ -56,13 +62,14 @@ public class DirectoryController {
     }
 
     @GetMapping("/directories/{id}")
-    public Map<String, Object> open(@PathVariable UUID id) {
+    public Map<String, Object> open(@PathVariable UUID id, HttpServletRequest request) {
         Directory directory = find(id);
+        LoginToken login = (LoginToken) request.getAttribute(LoginTokenFilter.CURRENT_LOGIN);
         List<Map<String, String>> children = DirectoryNames.byPinyin(directories.findByParent(directory)).stream()
                 .map(DirectoryNames::listed)
                 .toList();
         List<Map<String, Object>> directFiles = files.findByDirectoryOrderByIngestedAtDesc(directory).stream()
-                .map(FileViews::listed)
+                .map(file -> FileViews.listed(file, login))
                 .toList();
         return Map.of("name", directory.name(), "files", directFiles, "directories", children);
     }
@@ -103,6 +110,9 @@ public class DirectoryController {
     public void delete(@PathVariable UUID id) {
         Directory directory = find(id);
         if (directory.isRoot()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        if (sourceTargetsTree(directory)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         deleteTree(directory);
@@ -150,6 +160,11 @@ public class DirectoryController {
             current = current.parent();
         }
         return false;
+    }
+
+    private boolean sourceTargetsTree(Directory directory) {
+        if (sources.existsByDirectoryId(directory.id())) return true;
+        return directories.findByParent(directory).stream().anyMatch(this::sourceTargetsTree);
     }
 
     public record CreateDirectory(@NotBlank String name, UUID parentId) {}

@@ -43,6 +43,7 @@ public class LoginController {
     public Map<String, String> login(@Valid @RequestBody LoginRequest request) {
         var account = accounts
                 .findByLoginName(request.loginName())
+                .filter(found -> found.enabled())
                 .filter(found -> passwords.matches(request.password(), found.passwordHash()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
         UUID token = UUID.randomUUID();

@@ -32,6 +32,10 @@ public class LoginTokenFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         LoginToken token = currentLogin(request);
+        if (token != null && !token.account().enabled()) {
+            tokens.delete(token);
+            token = null;
+        }
         boolean open = token != null && deadline.stillOpen(token.expiresAt());
         if (requiresLogin(request) && !open) {
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
@@ -75,14 +79,24 @@ public class LoginTokenFilter extends OncePerRequestFilter {
     private static boolean requiresAdministrator(HttpServletRequest request) {
         String method = request.getMethod();
         String path = path(request);
-        if ("POST".equals(method)) {
-            return "/accounts".equals(path) || "/directories".equals(path) || "/files".equals(path) || "/sources".equals(path);
-        }
-        if ("PUT".equals(method) && path.startsWith("/files/")) {
+        if ("GET".equals(method) && "/sources".equals(path)) {
             return true;
         }
+        if ("GET".equals(method) && "/accounts".equals(path)) return true;
+        if ("POST".equals(method)) {
+            return "/accounts".equals(path)
+                    || "/directories".equals(path)
+                    || "/files".equals(path)
+                    || "/sources".equals(path)
+                    || path.startsWith("/sources/")
+                    || path.matches("/files/[^/]+/playback/retry");
+        }
+        if ("PUT".equals(method) && (path.startsWith("/files/") || path.startsWith("/sources/"))) {
+            return true;
+        }
+        if ("PATCH".equals(method) && path.startsWith("/accounts/")) return true;
         if ("PATCH".equals(method) || "DELETE".equals(method)) {
-            return path.startsWith("/directories/") || path.startsWith("/files/");
+            return path.startsWith("/directories/") || path.startsWith("/files/") || path.startsWith("/sources/");
         }
         return false;
     }

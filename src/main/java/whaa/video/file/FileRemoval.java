@@ -24,7 +24,7 @@ public class FileRemoval {
         files.delete(file);
         originals.remove(objectKey);
         if (playbackKey != null) {
-            originals.remove(playbackKey);
+            originals.removePrefix(playbackKey);
         }
         log.info("Deleted file {}", name);
     }

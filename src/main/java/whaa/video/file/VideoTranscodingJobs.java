@@ -1,0 +1,230 @@
+package whaa.video.file;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.stereotype.Component;
+
+@Component
+public class VideoTranscodingJobs {
+
+    private static final Logger log = LoggerFactory.getLogger(VideoTranscodingJobs.class);
+    private static final int MAX_ERROR_LENGTH = 1900;
+
+    private final LibraryFileRepository files;
+    private final Originals originals;
+    private final TaskExecutor executor;
+    private final String ffmpeg;
+    private final long timeoutMinutes;
+    private final Set<UUID> queued = ConcurrentHashMap.newKeySet();
+
+    public VideoTranscodingJobs(
+            LibraryFileRepository files,
+            Originals originals,
+            @Qualifier("videoTranscodingExecutor") TaskExecutor executor,
+            @Value("${whaa.video.ffmpeg-path:ffmpeg}") String ffmpeg,
+            @Value("${whaa.video.transcode-timeout-minutes:1440}") long timeoutMinutes) {
+        this.files = files;
+        this.originals = originals;
+        this.executor = executor;
+        this.ffmpeg = ffmpeg;
+        this.timeoutMinutes = timeoutMinutes;
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void resumePending() {
+        files.findAllByVideoStatus(VideoStatus.PENDING).forEach(file -> queue(file.id()));
+    }
+
+    public void queue(UUID id) {
+        if (!queued.add(id)) {
+            return;
+        }
+        try {
+            executor.execute(() -> {
+                try {
+                    transcode(id);
+                } finally {
+                    queued.remove(id);
+                }
+            });
+        } catch (RuntimeException ex) {
+            queued.remove(id);
+            files.markVideoFailed(id, VideoStatus.FAILED, "转码队列暂不可用，请管理员稍后重试。");
+            log.warn("Could not queue video transcode for {}", id);
+        }
+    }
+
+    private void transcode(UUID id) {
+        Path work = null;
+        String prefix = prefixFor(id);
+        try {
+            originals.removePrefix(prefix);
+            LibraryFile file = files.findById(id).orElse(null);
+            if (file == null || !file.video()) {
+                return;
+            }
+            work = Files.createTempDirectory("whaavideo-transcode-");
+            Path input = work.resolve("input." + file.contentExtension());
+            Path output = Files.createDirectory(work.resolve("hls"));
+            originals.copyTo(file.objectKey(), input);
+            Path logFile = work.resolve("ffmpeg.log");
+            runFfmpeg(input, output, logFile);
+
+            Path manifest = output.resolve("index.m3u8");
+            if (!Files.isRegularFile(manifest)) {
+                throw new IOException("FFmpeg 没有生成播放清单。");
+            }
+            try (Stream<Path> artifacts = Files.list(output)) {
+                for (Path artifact : artifacts
+                        .filter(path -> path.getFileName().toString().matches("segment-[0-9]{5,}\\.ts"))
+                        .sorted(Comparator.comparing(path -> path.getFileName().toString()))
+                        .toList()) {
+                    originals.put(prefix + artifact.getFileName(), Files.readAllBytes(artifact));
+                }
+            }
+            originals.put(prefix + "index.m3u8", Files.readAllBytes(manifest));
+            if (files.markVideoReady(id, prefix, VideoStatus.READY) == 0) {
+                removePlaybackArtifacts(id, prefix);
+                return;
+            }
+            log.info("Video transcode completed for {}", id);
+        } catch (Exception ex) {
+            String detail = errorDetail(ex, work);
+            removePlaybackArtifacts(id, prefix);
+            queued.remove(id);
+            files.markVideoFailed(id, VideoStatus.FAILED, detail);
+            log.warn("Video transcode failed for {}: {}", id, detail);
+        } finally {
+            deleteTree(work);
+        }
+    }
+
+    private void runFfmpeg(Path input, Path output, Path logFile)
+            throws IOException, InterruptedException, TimeoutException {
+        Path playlist = output.resolve("index.m3u8");
+        Path segments = output.resolve("segment-%05d.ts");
+        Process process = new ProcessBuilder(
+                        ffmpeg,
+                        "-nostdin",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-y",
+                        "-i",
+                        input.toString(),
+                        "-map",
+                        "0:v:0",
+                        "-map",
+                        "0:a:0?",
+                        "-vf",
+                        "scale=w='min(1080,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "veryfast",
+                        "-crf",
+                        "23",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "128k",
+                        "-hls_time",
+                        "6",
+                        "-hls_playlist_type",
+                        "vod",
+                        "-hls_flags",
+                        "independent_segments",
+                        "-hls_segment_filename",
+                        segments.toString(),
+                        playlist.toString())
+                .redirectErrorStream(true)
+                .redirectOutput(logFile.toFile())
+                .start();
+        boolean finished;
+        try {
+            finished = process.waitFor(timeoutMinutes, TimeUnit.MINUTES);
+        } catch (InterruptedException ex) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw ex;
+        }
+        if (!finished) {
+            process.destroyForcibly();
+            throw new TimeoutException("视频转码超时。");
+        }
+        if (process.exitValue() != 0) {
+            String outputText = Files.exists(logFile) ? Files.readString(logFile, StandardCharsets.UTF_8) : "";
+            String detail = outputText.isBlank() ? "FFmpeg 转码失败。" : outputText.strip();
+            throw new IOException(truncate(detail));
+        }
+    }
+
+    private static String prefixFor(UUID id) {
+        return "playback/" + id + "/";
+    }
+
+    private void removePlaybackArtifacts(UUID id, String prefix) {
+        try {
+            originals.removePrefix(prefix);
+        } catch (RuntimeException ex) {
+            log.warn("Could not clean playback artifacts for {}", id);
+        }
+    }
+
+    private static String errorDetail(Exception ex, Path work) {
+        if (ex instanceof IOException && work != null) {
+            Path logFile = work.resolve("ffmpeg.log");
+            try {
+                if (Files.exists(logFile)) {
+                    String logText = Files.readString(logFile, StandardCharsets.UTF_8).strip();
+                    if (!logText.isBlank()) {
+                        return truncate(logText);
+                    }
+                }
+            } catch (IOException ignored) {
+                // Fall back to the process or storage error below.
+            }
+        }
+        String message = ex.getMessage();
+        return truncate(message == null || message.isBlank() ? "视频转码失败，请查看服务日志。" : message);
+    }
+
+    private static String truncate(String message) {
+        return message.length() <= MAX_ERROR_LENGTH ? message : message.substring(message.length() - MAX_ERROR_LENGTH);
+    }
+
+    private static void deleteTree(Path root) {
+        if (root == null || !Files.exists(root)) {
+            return;
+        }
+        try (Stream<Path> paths = Files.walk(root)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                    // Temporary files are outside the library and can be cleaned on the next restart.
+                }
+            });
+        } catch (IOException ignored) {
+            // Temporary files are outside the library and can be cleaned on the next restart.
+        }
+    }
+}

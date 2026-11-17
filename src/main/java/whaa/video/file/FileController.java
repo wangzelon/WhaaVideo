@@ -6,11 +6,15 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,6 +27,8 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import whaa.video.directory.Directory;
 import whaa.video.directory.DirectoryRepository;
+import whaa.video.login.LoginToken;
+import whaa.video.login.LoginTokenFilter;
 
 @RestController
 public class FileController {
@@ -33,13 +39,22 @@ public class FileController {
     private final LibraryFileRepository files;
     private final Originals originals;
     private final FileRemoval removal;
+    private final OnlyOfficePreviewConfig previewConfig;
+    private final VideoTranscodingJobs transcoding;
 
     public FileController(
-            DirectoryRepository directories, LibraryFileRepository files, Originals originals, FileRemoval removal) {
+            DirectoryRepository directories,
+            LibraryFileRepository files,
+            Originals originals,
+            FileRemoval removal,
+            OnlyOfficePreviewConfig previewConfig,
+            VideoTranscodingJobs transcoding) {
         this.directories = directories;
         this.files = files;
         this.originals = originals;
         this.removal = removal;
+        this.previewConfig = previewConfig;
+        this.transcoding = transcoding;
     }
 
     @PostMapping(path = "/files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -60,8 +75,66 @@ public class FileController {
         }
         Instant ingestedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
         LibraryFile stored = files.save(new LibraryFile(name, directory, ingestedAt, key));
+        if (stored.video()) {
+            transcoding.queue(stored.id());
+        }
         log.info("Ingested file {}", stored.name());
-        return FileViews.listed(stored);
+        return FileViews.listed(stored, true);
+    }
+
+    @GetMapping("/files/{id}/preview")
+    public Map<String, Object> preview(@PathVariable UUID id, HttpServletRequest request) {
+        LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        LoginToken login = (LoginToken) request.getAttribute(LoginTokenFilter.CURRENT_LOGIN);
+        if (login == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        return previewConfig.forFile(file, login.id().toString());
+    }
+
+    @GetMapping("/files/{id}/playback/status")
+    public Map<String, Object> playbackStatus(@PathVariable UUID id, HttpServletRequest request) {
+        LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        LoginToken login = (LoginToken) request.getAttribute(LoginTokenFilter.CURRENT_LOGIN);
+        if (login == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        return FileViews.listed(file, login);
+    }
+
+    @PostMapping("/files/{id}/playback/retry")
+    public Map<String, Object> retryPlayback(@PathVariable UUID id) {
+        LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!file.video() || file.videoStatus() != VideoStatus.FAILED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        file.markTranscodePending();
+        LibraryFile pending = files.save(file);
+        transcoding.queue(id);
+        return FileViews.listed(pending, true);
+    }
+
+    @GetMapping("/files/{id}/playback/{asset}")
+    public ResponseEntity<byte[]> playbackAsset(@PathVariable UUID id, @PathVariable String asset) {
+        LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!file.video() || !file.watchable()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        if (!asset.matches("index\\.m3u8|segment-[0-9]{5,}\\.ts")) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        try {
+            MediaType contentType = asset.endsWith(".m3u8")
+                    ? MediaType.parseMediaType("application/vnd.apple.mpegurl")
+                    : MediaType.parseMediaType("video/mp2t");
+            return ResponseEntity.ok()
+                    .contentType(contentType)
+                    .cacheControl(CacheControl.noCache().cachePrivate())
+                    .header("X-Content-Type-Options", "nosniff")
+                    .body(originals.get(file.playbackKey() + asset));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
     }
 
     @PatchMapping("/files/{id}")
@@ -81,7 +154,7 @@ public class FileController {
             file.moveTo(directory(request.directoryId()));
         }
         log.info("Updated file {}", file.name());
-        return FileViews.listed(files.save(file));
+        return FileViews.listed(files.save(file), true);
     }
 
     @PutMapping("/files/{id}/tags")
@@ -92,7 +165,7 @@ public class FileController {
         LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         file.replaceTags(TagWords.distinct(request.tags()));
         log.info("Wrote tags on {}", file.name());
-        return FileViews.listed(files.save(file));
+        return FileViews.listed(files.save(file), true);
     }
 
     @DeleteMapping("/files/{id}")

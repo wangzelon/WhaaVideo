@@ -48,6 +48,19 @@ services:
       mc mb --ignore-existing local/whaavideo
       "
 
+  onlyoffice:
+    image: onlyoffice/documentserver:latest
+    pull_policy: if_not_present
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:?Set ONLYOFFICE_JWT_SECRET in .env}
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+    ports:
+      - "${ONLYOFFICE_PORT:-8081}:80"
+    shm_size: 1gb
+    networks:
+      - office
+
   api:
     build: .
     environment:
@@ -61,6 +74,11 @@ services:
       WHAA_STORAGE_ACCESS_KEY: whaa
       WHAA_STORAGE_SECRET_KEY: whaa-whaa-whaa
       WHAA_STORAGE_REGION: us-east-1
+      WHAA_ONLYOFFICE_PUBLIC_URL: ${WHAA_ONLYOFFICE_PUBLIC_URL:-http://localhost:8081}
+      WHAA_ONLYOFFICE_JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:?Set ONLYOFFICE_JWT_SECRET in .env}
+      WHAA_PREVIEW_SOURCE_BASE_URL: http://api:8080
+      WHAA_FFMPEG_PATH: ffmpeg
+      WHAA_VIDEO_TRANSCODE_TIMEOUT_MINUTES: 1440
     ports:
       - "8080:8080"
     depends_on:
@@ -68,6 +86,11 @@ services:
         condition: service_healthy
       minio-init:
         condition: service_completed_successfully
+      onlyoffice:
+        condition: service_started
+    networks:
+      - default
+      - office
 
   web:
     build: ./web
@@ -79,3 +102,8 @@ services:
 volumes:
   postgres:
   minio:
+
+networks:
+  default: {}
+  office:
+    driver: bridge

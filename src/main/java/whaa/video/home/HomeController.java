@@ -32,7 +32,7 @@ public class HomeController {
                 .map(DirectoryNames::listed)
                 .toList();
         List<Map<String, Object>> latest = files.findAllByOrderByIngestedAtDesc().stream()
-                .map(FileViews::listed)
+                .map(file -> FileViews.listed(file, token))
                 .toList();
         return Map.of(
                 "accountKind", token.account().kind().name(),

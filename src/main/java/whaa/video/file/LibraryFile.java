@@ -9,6 +9,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.EnumType;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashSet;
@@ -39,6 +41,16 @@ public class LibraryFile {
 
     private String playbackKey;
 
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private VideoStatus videoStatus;
+
+    @Column(length = 2000)
+    private String transcodeError;
+
+    @Column(length = 255)
+    private String contentExtension;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "library_file_tag", joinColumns = @JoinColumn(name = "file_id"))
     @Column(name = "tag_text", nullable = false)
@@ -52,6 +64,10 @@ public class LibraryFile {
         this.directory = directory;
         this.ingestedAt = ingestedAt;
         this.objectKey = objectKey;
+        this.contentExtension = FileFormats.extensionOf(name);
+        if (video()) {
+            this.videoStatus = VideoStatus.PENDING;
+        }
     }
 
     public UUID id() {
@@ -74,7 +90,35 @@ public class LibraryFile {
         return playbackKey;
     }
 
+    public VideoStatus videoStatus() {
+        if (!video()) {
+            return null;
+        }
+        return videoStatus == null ? VideoStatus.FAILED : videoStatus;
+    }
+
+    public String transcodeError() {
+        return transcodeError;
+    }
+
+    public void markTranscodePending() {
+        this.videoStatus = VideoStatus.PENDING;
+        this.transcodeError = null;
+        this.playbackKey = null;
+    }
+
+    public boolean video() {
+        return FileFormats.video(contentExtension());
+    }
+
+    public String contentExtension() {
+        return contentExtension == null ? FileFormats.extensionOf(name) : contentExtension;
+    }
+
     public void rename(String name) {
+        if (contentExtension == null) {
+            contentExtension = FileFormats.extensionOf(this.name);
+        }
         this.name = name;
     }
 
@@ -92,10 +136,14 @@ public class LibraryFile {
     }
 
     public boolean previewable() {
-        return false;
+        return FileFormats.previewable(contentExtension());
     }
 
     public boolean watchable() {
-        return false;
+        return video() && videoStatus() == VideoStatus.READY;
+    }
+
+    public boolean officeDocument() {
+        return FileFormats.officeDocument(contentExtension());
     }
 }

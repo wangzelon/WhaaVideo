@@ -8,6 +8,9 @@ export default defineConfig({
       "/logins": "http://localhost:8080",
       "/home": "http://localhost:8080",
       "/directories": "http://localhost:8080",
+      "/files": "http://localhost:8080",
+      "/search": "http://localhost:8080",
+      "/tags": "http://localhost:8080",
     },
   },
 });
