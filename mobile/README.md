@@ -11,7 +11,7 @@ flutter pub get
 flutter run --dart-define=WHAA_API_BASE_URL=http://10.0.2.2:8080
 ```
 
-Android 仅在 debug manifest 中允许 HTTP，便于模拟器连接宿主机；release 构建应使用 HTTPS。iOS 模拟器可使用 `http://localhost:8080`，`NSAllowsLocalNetworking` 只为本地调试保留 ATS 例外。真机使用可访问的 HTTPS 地址。生产环境应使用 HTTPS。
+Android 的主 manifest 打开了 `usesCleartextTraffic`，所以 release 包也能连局域网里的 `http://192.168.x.x:8080`；对外部署仍建议用 HTTPS。iOS 模拟器可使用 `http://localhost:8080`，`NSAllowsLocalNetworking` 只为本地调试保留 ATS 例外；真机如果被 ATS 拦住，需要在 `Info.plist` 里再加一条例外。
 
 ## 服务器地址
 
