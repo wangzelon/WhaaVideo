@@ -83,6 +83,7 @@ public class LoginTokenFilter extends OncePerRequestFilter {
             return true;
         }
         if ("GET".equals(method) && "/accounts".equals(path)) return true;
+        if ("GET".equals(method) && path.matches("/files/[^/]+/original")) return true;
         if ("POST".equals(method)) {
             return "/accounts".equals(path)
                     || "/directories".equals(path)

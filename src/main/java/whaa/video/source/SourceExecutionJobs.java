@@ -96,7 +96,7 @@ public class SourceExecutionJobs {
 
     private void execute(UUID id) {
         AtomicInteger imported = new AtomicInteger();
-        AtomicInteger failed = new AtomicInteger();
+        List<String> missed = new ArrayList<>();
         String[] error = {null};
         IngestSource source = sources.findById(id).orElse(null);
         if (source == null) return;
@@ -109,9 +109,15 @@ public class SourceExecutionJobs {
                 try {
                     HttpResponse<byte[]> response = http.send(HttpRequest.newBuilder(URI.create(address))
                                     .timeout(Duration.ofMinutes(10)).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-                    if (response.statusCode() < 200 || response.statusCode() >= 300) continue;
+                    if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                        missed.add(address);
+                        continue;
+                    }
                     String name = fileName(address);
-                    if (name.isBlank() || !FileFormats.video(FileFormats.extensionOf(name))) continue;
+                    if (name.isBlank() || !FileFormats.video(FileFormats.extensionOf(name))) {
+                        missed.add(address);
+                        continue;
+                    }
                     String key = UUID.randomUUID().toString();
                     originals.put(key, response.body());
                     LibraryFile file = files.save(new LibraryFile(name, source.directory(),
@@ -123,19 +129,25 @@ public class SourceExecutionJobs {
                     if (file.video()) transcoding.queue(file.id());
                     imported.incrementAndGet();
                 } catch (Exception itemError) {
-                    failed.incrementAndGet();
+                    missed.add(address);
                     log.warn("Could not ingest source address {}", address);
                 }
             }
         } catch (Exception ex) {
             error[0] = ex.getMessage() == null ? "来源执行失败" : ex.getMessage();
         } finally {
-            if (error[0] == null && failed.get() > 0) error[0] = failed.get() + " 个地址未能入库。";
+            if (!missed.isEmpty()) error[0] = missedError(error[0], missed);
             sources.findById(id).ifPresent(current -> {
                 current.finish(Instant.now(), imported.get(), error[0]);
                 sources.save(current);
             });
         }
+    }
+
+    private static String missedError(String existing, List<String> missed) {
+        String summary = missed.size() + " 个地址未能入库：" + String.join("，", missed);
+        String combined = existing == null ? summary : existing + " " + summary;
+        return combined.length() > 2000 ? combined.substring(0, 2000) : combined;
     }
 
     private List<String> addresses(IngestSource source) throws Exception {

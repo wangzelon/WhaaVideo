@@ -491,6 +491,29 @@ async function moveFileToRoot(file: LibraryFile): Promise<void> {
   }
 }
 
+async function downloadOriginal(file: LibraryFile): Promise<void> {
+  error.value = "";
+  const response = await fetch(`/files/${file.id}/original`, {
+    headers: { Authorization: `Bearer ${token.value}` },
+  });
+  if (response.status === 401) {
+    token.value = "";
+    accountKind.value = "";
+    sessionStorage.removeItem("token");
+    return;
+  }
+  if (!response.ok) {
+    error.value = "原件没有下载";
+    return;
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 async function openSources(): Promise<void> {
   showSources.value = true;
   const response = await fetch("/sources", { headers: { Authorization: `Bearer ${token.value}` } });
@@ -706,6 +729,7 @@ onBeforeUnmount(() => {
             重新转码
           </button>
           <button v-if="administrator" type="button" @click="removeFile(file)">删除</button>
+          <button v-if="administrator" type="button" @click="downloadOriginal(file)">下载原件</button>
           <button v-if="administrator && opened" type="button" @click="moveFileToRoot(file)">移到根目录</button>
           <form v-if="administrator" class="tags" @submit.prevent="writeTags(file)">
             <input

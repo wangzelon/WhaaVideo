@@ -1,42 +1,183 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+/// The HTTP interface of the WhaaVideo server, as used by the phone client.
+///
+/// Every call carries the login token. A 401 becomes a [MobileApiException]
+/// with status 401 so callers can end the session; other failures carry a
+/// message that can be shown to the user as is.
 class MobileApi {
   const MobileApi({required this.baseUrl, required this.token});
 
   final String baseUrl;
   final String token;
 
-  Future<Map<String, dynamic>> get(
-    String path, {
-    Map<String, String>? queryParameters,
+  /// Opens a login and returns its token.
+  static Future<String> login({
+    required String baseUrl,
+    required String loginName,
+    required String password,
   }) async {
     final root = baseUrl.replaceFirst(RegExp(r'/+$'), '');
-    final uri =
-        Uri.parse('$root$path').replace(queryParameters: queryParameters);
-    final response = await http.get(uri, headers: {
-      'Authorization': 'Bearer $token',
-    });
-    if (response.statusCode == 401) {
-      throw const MobileApiException(401, '登录已过期，请重新登录');
+    final response = await http.post(
+      Uri.parse('$root/logins'),
+      headers: <String, String>{'Content-Type': 'application/json'},
+      body: jsonEncode(<String, String>{
+        'loginName': loginName,
+        'password': password,
+      }),
+    );
+    if (response.statusCode == 401 || response.statusCode == 400) {
+      throw const MobileApiException(401, '登录名或口令不正确');
     }
     if (response.statusCode != 200) {
       throw MobileApiException(
         response.statusCode,
-        _messageFor(response.statusCode),
+        '登录没有完成（${response.statusCode}）',
       );
     }
-    try {
-      return jsonDecode(response.body) as Map<String, dynamic>;
-    } on FormatException {
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    final token = body['token'] as String?;
+    if (token == null || token.isEmpty) {
       throw const MobileApiException(null, '服务器返回了无法识别的数据');
+    }
+    return token;
+  }
+
+  /// Ends this login on the server. Other phones and the web keep theirs.
+  Future<void> endLogin() async {
+    try {
+      await http.delete(_uri('/logins/current'), headers: _authorization);
+    } catch (_) {
+      // A login the server already forgot is already ended.
     }
   }
 
+  String get _root => baseUrl.replaceFirst(RegExp(r'/+$'), '');
+
+  Map<String, String> get _authorization => {'Authorization': 'Bearer $token'};
+
+  Map<String, String> get _jsonHeaders => {
+        'Authorization': 'Bearer $token',
+        'Content-Type': 'application/json',
+      };
+
+  Uri _uri(String path, [Map<String, String>? queryParameters]) {
+    final uri = Uri.parse('$_root$path');
+    return queryParameters == null || queryParameters.isEmpty
+        ? uri
+        : uri.replace(queryParameters: queryParameters);
+  }
+
+  Future<Map<String, dynamic>> get(
+    String path, {
+    Map<String, String>? queryParameters,
+  }) async {
+    final response =
+        await http.get(_uri(path, queryParameters), headers: _authorization);
+    return _read(response);
+  }
+
+  Future<Map<String, dynamic>> post(String path, {Object? body}) async {
+    final response = await http.post(_uri(path),
+        headers: _jsonHeaders, body: body == null ? null : jsonEncode(body));
+    return _read(response);
+  }
+
+  Future<Map<String, dynamic>> put(String path, {Object? body}) async {
+    final response = await http.put(_uri(path),
+        headers: _jsonHeaders, body: body == null ? null : jsonEncode(body));
+    return _read(response);
+  }
+
+  Future<Map<String, dynamic>> patch(String path, {Object? body}) async {
+    final response = await http.patch(_uri(path),
+        headers: _jsonHeaders, body: body == null ? null : jsonEncode(body));
+    return _read(response);
+  }
+
+  Future<void> delete(String path) async {
+    final response = await http.delete(_uri(path), headers: _authorization);
+    if (response.statusCode == 401) {
+      throw const MobileApiException(401, '登录已过期，请重新登录');
+    }
+    if (response.statusCode == 204 || response.statusCode == 200) return;
+    throw _failure(response);
+  }
+
+  /// Uploads one local file. The name used by the library is the local name of
+  /// the file, which is what the web client does as well.
+  Future<Map<String, dynamic>> upload(
+    String path, {
+    required String filePath,
+    required String filename,
+    Map<String, String> fields = const {},
+  }) async {
+    final request = http.MultipartRequest('POST', _uri(path))
+      ..headers.addAll(_authorization)
+      ..fields.addAll(fields)
+      ..files.add(await http.MultipartFile.fromPath('file', filePath,
+          filename: filename));
+    final response = await http.Response.fromStream(await request.send());
+    return _read(response);
+  }
+
+  /// Streams the original file to [filePath]. The bytes never go through
+  /// memory, so a large video can be downloaded on a phone.
+  Future<void> downloadTo(String path, {required String filePath}) async {
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', _uri(path))
+        ..headers.addAll(_authorization);
+      final streamed = await client.send(request);
+      if (streamed.statusCode == 401) {
+        throw const MobileApiException(401, '登录已过期，请重新登录');
+      }
+      if (streamed.statusCode != 200) {
+        throw MobileApiException(
+          streamed.statusCode,
+          _messageFor(streamed.statusCode),
+        );
+      }
+      final file = File(filePath);
+      await file.parent.create(recursive: true);
+      final sink = file.openWrite();
+      try {
+        await sink.addStream(streamed.stream);
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+    } finally {
+      client.close();
+    }
+  }
+
+  Map<String, dynamic> _read(http.Response response) {
+    if (response.statusCode == 401) {
+      throw const MobileApiException(401, '登录已过期，请重新登录');
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (response.body.isEmpty) return const <String, dynamic>{};
+      try {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      } on FormatException {
+        throw const MobileApiException(null, '服务器返回了无法识别的数据');
+      }
+    }
+    throw _failure(response);
+  }
+
+  MobileApiException _failure(http.Response response) =>
+      MobileApiException(response.statusCode, _messageFor(response.statusCode));
+
   String _messageFor(int statusCode) => switch (statusCode) {
+        401 => '登录已过期，请重新登录',
         403 => '当前账号无权执行此操作',
-        404 => '文件不存在或已被删除',
+        404 => '找不到对应的内容',
+        409 => '服务器拒绝了这次操作',
         503 => '预览服务暂不可用',
         _ => '请求失败（$statusCode）',
       };
@@ -47,6 +188,8 @@ class MobileApiException implements Exception {
 
   final int? statusCode;
   final String message;
+
+  bool get expired => statusCode == 401;
 
   @override
   String toString() => message;
