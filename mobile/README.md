@@ -13,6 +13,12 @@ flutter run --dart-define=WHAA_API_BASE_URL=http://10.0.2.2:8080
 
 Android 仅在 debug manifest 中允许 HTTP，便于模拟器连接宿主机；release 构建应使用 HTTPS。iOS 模拟器可使用 `http://localhost:8080`，`NSAllowsLocalNetworking` 只为本地调试保留 ATS 例外。真机使用可访问的 HTTPS 地址。生产环境应使用 HTTPS。
 
+## 服务器地址
+
+服务端地址不用重新打包：登录页底部的「服务器：…」和登录后顶栏的「服务器设置」都会打开设置页。填 IP（或域名）和端口，选 HTTP 或 HTTPS，可以先点「测试连接」确认那台服务器有回应，再保存。地址保存在手机上（`flutter_secure_storage`，键 `api-base-url`），之后所有请求、预览和播放都用它。
+
+`--dart-define=WHAA_API_BASE_URL=...` 只是默认值：没改过设置时用的就是它，设置页里的「恢复默认」会退回这个值。换到另一台服务器会结束当前登录并要求重新登录，因为 token 属于原来那台服务器。
+
 ## 维护与账号
 
 管理员的维护入口是首页右下角的「维护」，里面有上传、新建目录、改名和删除当前目录、来源、账号管理。文件和目录右侧的菜单提供写标签、改名、移动、下载原件和删除。普通账号看不到这些入口，服务端也会拒绝对应的请求。

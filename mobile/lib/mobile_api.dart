@@ -46,6 +46,25 @@ class MobileApi {
     return token;
   }
 
+  /// Checks that something answers at [baseUrl]. A login-protected answer means
+  /// the server is reachable and is the library itself, which is what the app
+  /// expects before anyone signs in.
+  ///
+  /// Returns null when the address works, or the reason it does not.
+  static Future<String?> probe(String baseUrl) async {
+    final root = baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    try {
+      final response = await http
+          .get(Uri.parse('$root/home'))
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 401 || response.statusCode == 403) return null;
+      if (response.statusCode >= 200 && response.statusCode < 300) return null;
+      return '服务器有回应，但不像是这个服务的地址（${response.statusCode}）';
+    } catch (_) {
+      return '连不上 $root，请检查 IP、端口和网络';
+    }
+  }
+
   /// Ends this login on the server. Other phones and the web keep theirs.
   Future<void> endLogin() async {
     try {

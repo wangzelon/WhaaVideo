@@ -1,21 +1,17 @@
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'account_page.dart';
+import 'app_storage.dart';
 import 'directory_picker_page.dart';
 import 'file_search_page.dart';
 import 'library_file.dart';
 import 'local_files.dart';
 import 'mobile_api.dart';
 import 'office_preview_page.dart';
+import 'server_address.dart';
+import 'server_settings_page.dart';
 import 'source_page.dart';
 import 'video_playback_page.dart';
-
-const apiBaseUrl = String.fromEnvironment(
-  'WHAA_API_BASE_URL',
-  defaultValue: 'http://10.0.2.2:8080',
-);
-const secureStorage = FlutterSecureStorage();
 
 void main() => runApp(const WhaaVideoApp());
 
@@ -42,6 +38,7 @@ class _LibraryPageState extends State<LibraryPage> {
   final _loginName = TextEditingController();
   final _password = TextEditingController();
   final List<_Level> _stack = <_Level>[];
+  String _baseUrl = defaultApiBaseUrl;
   String? _token;
   String? _accountKind;
   String? _error;
@@ -49,7 +46,7 @@ class _LibraryPageState extends State<LibraryPage> {
   bool _working = false;
 
   MobileApi? get _api =>
-      _token == null ? null : MobileApi(baseUrl: apiBaseUrl, token: _token!);
+      _token == null ? null : MobileApi(baseUrl: _baseUrl, token: _token!);
 
   bool get _administrator => _accountKind == 'ADMINISTRATOR';
 
@@ -69,7 +66,9 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _restore() async {
-    final token = await secureStorage.read(key: 'login-token');
+    final baseUrl = await readServerBaseUrl();
+    if (mounted) setState(() => _baseUrl = baseUrl);
+    final token = await readLoginToken();
     if (token != null) {
       _token = token;
       await _loadHome();
@@ -84,12 +83,12 @@ class _LibraryPageState extends State<LibraryPage> {
     });
     try {
       final token = await MobileApi.login(
-        baseUrl: apiBaseUrl,
+        baseUrl: _baseUrl,
         loginName: _loginName.text.trim(),
         password: _password.text,
       );
       _token = token;
-      await secureStorage.write(key: 'login-token', value: token);
+      await saveLoginToken(token);
       await _loadHome();
     } on MobileApiException catch (exception) {
       if (mounted) setState(() => _error = exception.message);
@@ -212,7 +211,7 @@ class _LibraryPageState extends State<LibraryPage> {
     if (!localOnly && api != null) {
       await api.endLogin();
     }
-    await secureStorage.delete(key: 'login-token');
+    await clearLoginToken();
     if (mounted) {
       setState(() {
         _token = null;
@@ -227,6 +226,32 @@ class _LibraryPageState extends State<LibraryPage> {
     if (mounted) {
       Navigator.of(context).popUntil((route) => route.isFirst);
     }
+  }
+
+  /// Opens the settings where the server address is typed in. A new address
+  /// means a new server, so the login made against the old one ends.
+  Future<void> _openServerSettings() async {
+    final chosen = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => ServerSettingsPage(currentBaseUrl: _baseUrl),
+      ),
+    );
+    if (chosen == null || chosen == _baseUrl) return;
+    final wasLoggedIn = _token != null;
+    final api = _api;
+    if (wasLoggedIn && api != null) {
+      await api.endLogin();
+    }
+    await clearLoginToken();
+    if (!mounted) return;
+    setState(() {
+      _baseUrl = chosen;
+      _token = null;
+      _accountKind = null;
+      _stack.clear();
+      _error = null;
+    });
+    _notice(wasLoggedIn ? '服务器已改为 $chosen，请重新登录' : '服务器已改为 $chosen');
   }
 
   // ---------------------------------------------------------------- 维护操作
@@ -528,7 +553,7 @@ class _LibraryPageState extends State<LibraryPage> {
     if (token == null) return;
     await Navigator.of(context).push<void>(MaterialPageRoute<void>(
       builder: (_) => FileSearchPage(
-        apiBaseUrl: apiBaseUrl,
+        apiBaseUrl: _baseUrl,
         token: token,
         onUnauthorized: _expireSession,
       ),
@@ -676,6 +701,11 @@ class _LibraryPageState extends State<LibraryPage> {
               )
             : null,
         actions: [
+          IconButton(
+            tooltip: '服务器设置',
+            onPressed: _openServerSettings,
+            icon: const Icon(Icons.dns_outlined),
+          ),
           IconButton(
             tooltip: '搜索',
             onPressed: _openSearch,
@@ -830,7 +860,7 @@ class _LibraryPageState extends State<LibraryPage> {
     if (token == null) return;
     await Navigator.of(context).push<void>(MaterialPageRoute<void>(
       builder: (_) => OfficePreviewPage(
-        apiBaseUrl: apiBaseUrl,
+        apiBaseUrl: _baseUrl,
         token: token,
         file: file,
         onUnauthorized: _expireSession,
@@ -843,7 +873,7 @@ class _LibraryPageState extends State<LibraryPage> {
     if (token == null) return;
     await Navigator.of(context).push<void>(MaterialPageRoute<void>(
       builder: (_) => VideoPlaybackPage(
-        apiBaseUrl: apiBaseUrl,
+        apiBaseUrl: _baseUrl,
         token: token,
         file: file,
         onUnauthorized: _expireSession,
@@ -880,6 +910,16 @@ class _LibraryPageState extends State<LibraryPage> {
                   child: _loading
                       ? const CircularProgressIndicator()
                       : const Text('登录')),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: _openServerSettings,
+                icon: const Icon(Icons.dns_outlined),
+                label: Text(
+                  '服务器：$_baseUrl',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ])),
       )));
 }
