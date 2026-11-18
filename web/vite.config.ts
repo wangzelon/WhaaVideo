@@ -11,6 +11,8 @@ export default defineConfig({
       "/files": "http://localhost:8080",
       "/search": "http://localhost:8080",
       "/tags": "http://localhost:8080",
+      "/accounts": "http://localhost:8080",
+      "/sources": "http://localhost:8080",
     },
   },
 });

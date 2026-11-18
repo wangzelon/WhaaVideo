@@ -1,0 +1,60 @@
+export interface DirectoryItem {
+  id: string;
+  name: string;
+}
+
+export interface LibraryFile {
+  id: string;
+  name: string;
+  ingestedAt: string;
+  previewable: boolean;
+  watchable: boolean;
+  videoStatus: "PENDING" | "READY" | "FAILED" | null;
+  transcodeError?: string | null;
+  tags: string[];
+}
+
+export interface Level {
+  name?: string;
+  files: LibraryFile[];
+  directories: DirectoryItem[];
+}
+
+export interface OnlyOfficeConfigResponse {
+  apiScriptUrl: string;
+  config: Record<string, unknown>;
+}
+
+export interface OnlyOfficeInstance {
+  destroyEditor(): void;
+}
+
+export interface SourceItem {
+  id: string;
+  name: string;
+  directoryId: string;
+  directoryName: string;
+  sourceText: string;
+  page: boolean;
+  cycleMinutes: number;
+  nextRunAt: string;
+  lastStartedAt: string;
+  lastFinishedAt: string;
+  lastImportedCount: number;
+  lastError: string;
+  running: boolean;
+}
+
+export interface AccountItem {
+  id: string;
+  loginName: string;
+  kind: "ORDINARY" | "ADMINISTRATOR";
+  enabled: boolean;
+}
+
+export type Section = "library" | "accounts" | "sources";
+
+export interface DirectoryChoice {
+  id: string;
+  name: string;
+}
