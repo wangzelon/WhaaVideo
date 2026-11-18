@@ -187,6 +187,48 @@ class DirectoryLayerHttpTest {
         assertThat(fileNames(home(admin))).contains("root-only.txt", "inside-only.txt");
     }
 
+    @Test
+    @DisplayName("资源库列表按页返回，新的在前，并带上总数")
+    void libraryListIsPaged() {
+        String admin = tokenOf(postLogin("admin", "correct-password"));
+        String directory = idOf(postDirectory(admin, "分页-目录", null));
+        for (int index = 0; index < 5; index++) {
+            upload(admin, directory, "page-" + index + ".txt", "page " + index);
+        }
+
+        ResponseEntity<Map<String, Object>> first = listFiles(admin, directory, 0, 2);
+        ResponseEntity<Map<String, Object>> last = listFiles(admin, directory, 2, 2);
+
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(first.getBody().get("total")).isEqualTo(5);
+        assertThat(first.getBody().get("page")).isEqualTo(0);
+        assertThat(first.getBody().get("size")).isEqualTo(2);
+        assertThat(fileNames(first)).containsExactly("page-4.txt", "page-3.txt");
+        assertThat(fileNames(last)).containsExactly("page-0.txt");
+    }
+
+    @Test
+    @DisplayName("资源库列表的每页条数有上下限")
+    void pageSizeIsClamped() {
+        String admin = tokenOf(postLogin("admin", "correct-password"));
+        String directory = idOf(postDirectory(admin, "分页-上限", null));
+        upload(admin, directory, "clamp.txt", "clamp");
+
+        assertThat(listFiles(admin, directory, 0, 1000).getBody().get("size")).isEqualTo(200);
+        assertThat(listFiles(admin, directory, 0, 0).getBody().get("size")).isEqualTo(1);
+        assertThat(listFiles(admin, directory, -3, 10).getBody().get("page")).isEqualTo(0);
+    }
+
+    private ResponseEntity<Map<String, Object>> listFiles(
+            String token, String directoryId, int page, int size) {
+        String path = "/files?page=" + page + "&size=" + size + "&directoryId=" + directoryId;
+        return http.exchange(
+                path,
+                HttpMethod.GET,
+                new HttpEntity<>(headers(token, null)),
+                new ParameterizedTypeReference<>() {});
+    }
+
     private ResponseEntity<Map<String, Object>> upload(
             String token, String directoryId, String filename, String content) {
         MultiValueMap<String, Object> body = multipart(filename, content);

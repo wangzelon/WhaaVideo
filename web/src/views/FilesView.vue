@@ -7,7 +7,6 @@ import { ApiError, administrator, api, downloadOriginal, token } from "../api";
 import type {
   DirectoryChoice,
   LibraryFile,
-  Level,
   OnlyOfficeConfigResponse,
   OnlyOfficeInstance,
 } from "../types";
@@ -30,6 +29,12 @@ const rootChoice: DirectoryChoice = { id: "root", name: "根目录" };
 const uploadTarget = ref<DirectoryChoice>({ ...rootChoice });
 const uploadPickerOpen = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
+
+const PAGE_SIZE = 20;
+const page = ref(0);
+const total = ref(0);
+const searchResults = ref<LibraryFile[] | null>(null);
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
 
 const renameTarget = ref<LibraryFile | null>(null);
 const renameName = ref("");
@@ -63,18 +68,26 @@ function messageOf(caught: unknown, fallback: string): string {
   return caught instanceof ApiError ? caught.message : fallback;
 }
 
+interface FilePage {
+  files: LibraryFile[];
+  total: number;
+  page: number;
+  size: number;
+}
+
 async function load(): Promise<void> {
   loading.value = true;
   error.value = "";
   try {
-    if (props.filter) {
-      const level = await api.get<Level>(`/directories/${props.filter.id}`);
-      files.value = level.files;
-    } else {
-      const level = await api.get<Level>("/home");
-      files.value = level.files;
-    }
+    const query = `page=${page.value}&size=${PAGE_SIZE}`;
+    const path = props.filter
+      ? `/files?${query}&directoryId=${encodeURIComponent(props.filter.id)}`
+      : `/files?${query}`;
+    const body = await api.get<FilePage>(path);
+    files.value = body.files;
+    total.value = body.total;
     searching.value = false;
+    searchResults.value = null;
     schedulePoll();
   } catch (caught) {
     error.value = messageOf(caught, "文件没有加载");
@@ -83,9 +96,39 @@ async function load(): Promise<void> {
   }
 }
 
+async function goPage(next: number): Promise<void> {
+  const bounded = Math.min(Math.max(next, 0), pageCount.value - 1);
+  if (bounded === page.value) return;
+  page.value = bounded;
+  if (searching.value) {
+    applySearchPage();
+    return;
+  }
+  await load();
+}
+
+function applySearchPage(): void {
+  const all = searchResults.value ?? [];
+  total.value = all.length;
+  files.value = all.slice(page.value * PAGE_SIZE, (page.value + 1) * PAGE_SIZE);
+  schedulePoll();
+}
+
 async function refresh(): Promise<void> {
   if (searching.value) {
-    await runSearch();
+    loading.value = true;
+    error.value = "";
+    try {
+      const body = await api.get<{ files: LibraryFile[] }>(
+        `/search?text=${encodeURIComponent(searchText.value)}`,
+      );
+      searchResults.value = body.files;
+      applySearchPage();
+    } catch (caught) {
+      error.value = messageOf(caught, "搜索结果没有刷新");
+    } finally {
+      loading.value = false;
+    }
     return;
   }
   await load();
@@ -103,6 +146,7 @@ async function upload(event: Event): Promise<void> {
       directoryId: uploadDirectory.value,
     });
     emit("notice", `“${file.name}”已入库到“${uploadTarget.value.name}”`);
+    page.value = 0;
     await refresh();
   } catch (caught) {
     error.value = messageOf(caught, "文件没有入库");
@@ -123,10 +167,11 @@ async function runSearch(): Promise<void> {
     const body = await api.get<{ files: LibraryFile[] }>(
       `/search?text=${encodeURIComponent(text)}`,
     );
-    files.value = body.files;
+    searchResults.value = body.files;
     searching.value = true;
     searchText.value = text;
-    schedulePoll();
+    page.value = 0;
+    applySearchPage();
   } catch (caught) {
     error.value = messageOf(caught, "没有搜到");
   } finally {
@@ -137,6 +182,8 @@ async function runSearch(): Promise<void> {
 function clearSearch(): void {
   query.value = "";
   searchText.value = "";
+  searchResults.value = null;
+  page.value = 0;
   void load();
 }
 
@@ -189,6 +236,10 @@ async function confirmDelete(): Promise<void> {
     deleteTarget.value = null;
     emit("notice", "已删除");
     await refresh();
+    if (files.value.length === 0 && page.value > 0) {
+      page.value -= 1;
+      await refresh();
+    }
   } catch (caught) {
     error.value = messageOf(caught, "没有删除");
     deleteTarget.value = null;
@@ -357,8 +408,10 @@ watch(
   () => props.filter,
   (filter) => {
     uploadTarget.value = filter ? { ...filter } : { ...rootChoice };
+    page.value = 0;
     query.value = "";
     searchText.value = "";
+    searchResults.value = null;
     void load();
   },
 );
@@ -435,13 +488,13 @@ void load();
                   {{ file.transcodeError }}
                 </div>
               </td>
-              <td class="muted small">{{ file.directoryPath }}</td>
+              <td class="muted small path">{{ file.directoryPath }}</td>
               <td>
                 <div class="chips">
                   <span v-for="tag in file.tags" :key="tag" class="badge muted">{{ tag }}</span>
                 </div>
               </td>
-              <td class="muted small">{{ formatTime(file.ingestedAt) }}</td>
+              <td class="muted small time">{{ formatTime(file.ingestedAt) }}</td>
               <td>
                 <div class="actions">
                   <button
@@ -488,9 +541,31 @@ void load();
         </table>
       </div>
 
-      <p v-if="!loading && !files.length" class="empty">
+      <p v-if="!loading && total === 0" class="empty">
         {{ searching ? "没有符合的文件" : filter ? "这个目录里还没有文件" : "库里还没有文件" }}
       </p>
+
+      <div v-if="total > 0" class="pagination">
+        <button
+          class="btn"
+          type="button"
+          :disabled="loading || page === 0"
+          @click="goPage(page - 1)"
+        >
+          上一页
+        </button>
+        <span class="muted small">
+          第 {{ page + 1 }} / {{ pageCount }} 页 · 共 {{ total }} 个
+        </span>
+        <button
+          class="btn"
+          type="button"
+          :disabled="loading || page >= pageCount - 1"
+          @click="goPage(page + 1)"
+        >
+          下一页
+        </button>
+      </div>
     </div>
   </section>
 

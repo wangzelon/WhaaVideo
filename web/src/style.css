@@ -371,6 +371,11 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+.table .path,
+.table .time {
+  white-space: nowrap;
+}
+
 .table .actions {
   display: flex;
   flex-wrap: wrap;
@@ -417,6 +422,15 @@ textarea {
   font-size: 0.86rem;
   font-weight: 600;
   color: var(--muted);
+}
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  padding-top: 0.5rem;
 }
 
 .badge.warn {

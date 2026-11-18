@@ -26,7 +26,13 @@ public interface LibraryFileRepository extends JpaRepository<LibraryFile, UUID> 
 
     List<LibraryFile> findAllByOrderByIngestedAtDesc();
 
+    org.springframework.data.domain.Page<LibraryFile> findAllByOrderByIngestedAtDesc(
+            org.springframework.data.domain.Pageable pageable);
+
     List<LibraryFile> findByDirectoryOrderByIngestedAtDesc(Directory directory);
+
+    org.springframework.data.domain.Page<LibraryFile> findByDirectoryOrderByIngestedAtDesc(
+            Directory directory, org.springframework.data.domain.Pageable pageable);
 
     @Query("select distinct t from LibraryFile f join f.tags t order by t")
     List<String> tagsInUse();

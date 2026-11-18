@@ -4,12 +4,16 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -83,6 +87,35 @@ public class FileController {
         }
         log.info("Ingested file {}", stored.name());
         return FileViews.listed(stored, true);
+    }
+
+    /**
+     * One page of the library, newest first. Without {@code directoryId} the
+     * whole library is listed; with it, only what sits directly in that
+     * directory ({@code root} means the root directory).
+     */
+    @GetMapping("/files")
+    public Map<String, Object> list(
+            @RequestParam(required = false) String directoryId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size,
+            HttpServletRequest request) {
+        LoginToken login = (LoginToken) request.getAttribute(LoginTokenFilter.CURRENT_LOGIN);
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        Pageable pageable = PageRequest.of(safePage, safeSize);
+        Page<LibraryFile> found = directoryId == null || directoryId.isBlank()
+                ? files.findAllByOrderByIngestedAtDesc(pageable)
+                : files.findByDirectoryOrderByIngestedAtDesc(directory(directoryId), pageable);
+        List<Map<String, Object>> listed = found.getContent().stream()
+                .map(file -> FileViews.listed(file, login))
+                .toList();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("files", listed);
+        result.put("total", found.getTotalElements());
+        result.put("page", safePage);
+        result.put("size", safeSize);
+        return result;
     }
 
     @GetMapping("/files/{id}/preview")
