@@ -25,6 +25,8 @@
 
 能预览的是 PDF、docx、xlsx、pptx、纯文本（txt）和图片（jpg/jpeg/png/gif/webp/bmp）。PDF 和 Office 文件点「预览」会在弹窗里由 ONLYOFFICE 只读打开，配置由 `GET /files/{id}/preview` 现签，Document Server 再用短时地址回取原件；图片和纯文本点「预览」直接在弹窗里显示（图片缩放不裁切，文本等宽排版），字节由 `GET /files/{id}/inline` 带着登录返回，两种账号都能看。纯文本没有走 ONLYOFFICE，因为它的文字编辑器每打开一个新的 txt 都会先弹「选择 TXT 选项」让人选编码，直接显示更顺。转码完成的视频点「播放」，弹窗里用 hls.js 播 HLS。其它格式（比如 zip）只入库，没有预览和播放按钮。
 
+预览弹窗右上角有一个全屏按钮（关闭按钮左边）：点一下让整个弹窗占满屏幕，浏览器支持时会进入真全屏；再点一下或按 Esc 回到原来的大小。Office、图片、纯文本三种预览都能全屏。
+
 ![资源库](screenshots/web-files.png)
 
 ![预览](screenshots/web-preview.png)

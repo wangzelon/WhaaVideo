@@ -708,6 +708,7 @@ void load();
     :open="previewFile !== null"
     :title="previewFile ? `预览 ${previewFile.name}` : '预览'"
     wide
+    expandable
     @close="closePreview"
   >
     <p v-if="previewError" class="error-line">{{ previewError }}</p>
@@ -718,6 +719,7 @@ void load();
     :open="imageFile !== null"
     :title="imageFile ? `预览 ${imageFile.name}` : '预览'"
     wide
+    expandable
     @close="closeImage"
   >
     <p v-if="imageError" class="error-line">{{ imageError }}</p>
@@ -731,6 +733,7 @@ void load();
     :open="textFile !== null"
     :title="textFile ? `预览 ${textFile.name}` : '预览'"
     wide
+    expandable
     @close="closeText"
   >
     <p v-if="textError" class="error-line">{{ textError }}</p>

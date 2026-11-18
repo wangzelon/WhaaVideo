@@ -593,6 +593,21 @@ textarea {
   height: min(820px, calc(100vh - 3rem));
 }
 
+.modal.maximized,
+.modal:fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  max-height: 100vh;
+  border-radius: 0;
+}
+
+.modal.maximized .modal-body,
+.modal:fullscreen .modal-body {
+  padding: 0.75rem;
+}
+
 .modal-head {
   display: flex;
   align-items: center;
