@@ -78,6 +78,10 @@ public class LibraryFile {
         return name;
     }
 
+    public Directory directory() {
+        return directory;
+    }
+
     public Instant ingestedAt() {
         return ingestedAt;
     }

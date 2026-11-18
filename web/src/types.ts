@@ -7,6 +7,9 @@ export interface LibraryFile {
   id: string;
   name: string;
   ingestedAt: string;
+  directoryId: string;
+  directoryName: string;
+  directoryPath: string;
   previewable: boolean;
   watchable: boolean;
   videoStatus: "PENDING" | "READY" | "FAILED" | null;
@@ -52,7 +55,7 @@ export interface AccountItem {
   enabled: boolean;
 }
 
-export type Section = "library" | "accounts" | "sources";
+export type Section = "directories" | "files" | "accounts" | "sources";
 
 export interface DirectoryChoice {
   id: string;

@@ -61,9 +61,17 @@ public class DirectoryController {
         return Map.of("id", directory.id().toString(), "name", directory.name());
     }
 
+    @GetMapping("/directories/root")
+    public Map<String, Object> openRoot(HttpServletRequest request) {
+        return view(directories.findByRootTrue().orElseThrow(), request);
+    }
+
     @GetMapping("/directories/{id}")
     public Map<String, Object> open(@PathVariable UUID id, HttpServletRequest request) {
-        Directory directory = find(id);
+        return view(find(id), request);
+    }
+
+    private Map<String, Object> view(Directory directory, HttpServletRequest request) {
         LoginToken login = (LoginToken) request.getAttribute(LoginTokenFilter.CURRENT_LOGIN);
         List<Map<String, String>> children = DirectoryNames.byPinyin(directories.findByParent(directory)).stream()
                 .map(DirectoryNames::listed)

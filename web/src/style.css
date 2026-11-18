@@ -400,6 +400,25 @@ textarea {
   white-space: nowrap;
 }
 
+.badge .link-button {
+  margin-left: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-dark);
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.section-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .badge.warn {
   background: #fdf0d5;
   color: var(--warning);

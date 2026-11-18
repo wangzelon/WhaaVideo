@@ -14,8 +14,13 @@ withDefaults(defineProps<{ name: string; size?: number }>(), { size: 18 });
     stroke-linejoin="round"
     aria-hidden="true"
   >
-    <template v-if="name === 'library'">
+    <template v-if="name === 'directories'">
       <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2l2 2.2h7.8A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
+    </template>
+    <template v-else-if="name === 'files'">
+      <path d="M7 3.5h6.5L19 9v10a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 19V5a1.5 1.5 0 0 1 1-1.5z" />
+      <path d="M13.5 3.5V9H19" />
+      <path d="M9 13h6M9 16.5h4" />
     </template>
     <template v-else-if="name === 'accounts'">
       <circle cx="12" cy="8.2" r="3.3" />

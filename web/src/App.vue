@@ -8,10 +8,11 @@ import {
   logout,
   token,
 } from "./api";
-import type { Section } from "./types";
+import type { DirectoryChoice, Section } from "./types";
 import AppIcon from "./components/AppIcon.vue";
 import AccountsView from "./views/AccountsView.vue";
-import LibraryView from "./views/LibraryView.vue";
+import DirectoriesView from "./views/DirectoriesView.vue";
+import FilesView from "./views/FilesView.vue";
 import SourcesView from "./views/SourcesView.vue";
 
 const loginName = ref("");
@@ -19,13 +20,15 @@ const password = ref("");
 const error = ref("");
 const signingIn = ref(false);
 
-const section = ref<Section>("library");
+const section = ref<Section>("directories");
+const fileFilter = ref<DirectoryChoice | null>(null);
 const notice = ref("");
 let noticeTimer: number | undefined;
 
 const sections = computed<{ id: Section; label: string }[]>(() => {
   const items: { id: Section; label: string }[] = [
-    { id: "library", label: "文件库" },
+    { id: "directories", label: "目录" },
+    { id: "files", label: "文件" },
   ];
   if (administrator.value) {
     items.push(
@@ -37,19 +40,41 @@ const sections = computed<{ id: Section; label: string }[]>(() => {
 });
 
 const title = computed(
-  () => sections.value.find((item) => item.id === section.value)?.label ?? "文件库",
+  () => sections.value.find((item) => item.id === section.value)?.label ?? "目录",
 );
+
+const subtitle = computed(() => {
+  switch (section.value) {
+    case "directories":
+      return "维护目录；点开一层能看到它的下级目录和这一层的文件";
+    case "files":
+      return administrator.value
+        ? "维护文件；每一行都显示它所在的目录"
+        : "可以浏览、预览、播放和搜索的文件";
+    case "accounts":
+      return "创建账号，改登录名和类型，重设口令，停用或启用";
+    default:
+      return "配置视频来源，手动执行并查看执行结果";
+  }
+});
 
 function readHash(): Section {
   const value = location.hash.replace(/^#\/?/, "");
+  if (value === "files") return "files";
   if (value === "accounts" && administrator.value) return "accounts";
   if (value === "sources" && administrator.value) return "sources";
-  return "library";
+  return "directories";
 }
 
 function go(next: Section): void {
   section.value = next;
   location.hash = `#/${next}`;
+}
+
+/** Opens the file page showing only what lives in one directory. */
+function browseFiles(choice: DirectoryChoice): void {
+  fileFilter.value = choice;
+  go("files");
 }
 
 function note(message: string): void {
@@ -77,7 +102,8 @@ async function enter(): Promise<void> {
 
 async function leave(): Promise<void> {
   await logout();
-  section.value = "library";
+  section.value = "directories";
+  fileFilter.value = null;
   location.hash = "";
 }
 
@@ -158,11 +184,21 @@ onBeforeUnmount(() => {
       <header class="topbar">
         <div>
           <h1>{{ title }}</h1>
-          <p>{{ administrator ? "可以维护目录与文件、配置来源、管理账号" : "可以浏览、预览、播放和搜索" }}</p>
+          <p>{{ subtitle }}</p>
         </div>
       </header>
       <div class="content">
-        <LibraryView v-if="section === 'library'" @notice="note" />
+        <DirectoriesView
+          v-if="section === 'directories'"
+          @notice="note"
+          @view-files="browseFiles"
+        />
+        <FilesView
+          v-else-if="section === 'files'"
+          :filter="fileFilter"
+          @notice="note"
+          @clear-filter="fileFilter = null"
+        />
         <AccountsView v-else-if="section === 'accounts'" @notice="note" />
         <SourcesView v-else @notice="note" />
       </div>

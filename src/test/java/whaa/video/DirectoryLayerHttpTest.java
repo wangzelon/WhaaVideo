@@ -151,6 +151,42 @@ class DirectoryLayerHttpTest {
         assertThat(fileNames(openDirectory(viewer, directory))).containsExactly("locked.txt");
     }
 
+    @Test
+    @DisplayName("列出的文件带上它所在的目录和完整路径")
+    void listedFilesNameTheirDirectory() {
+        String admin = tokenOf(postLogin("admin", "correct-password"));
+        String top = idOf(postDirectory(admin, "路径-顶层", null));
+        String nested = idOf(postDirectory(admin, "路径-下层", top));
+        upload(admin, nested, "nested-path.txt", "path");
+
+        Map<String, Object> listed = fileNamed(home(admin), "nested-path.txt");
+
+        assertThat(listed.get("directoryId")).isEqualTo(nested);
+        assertThat(listed.get("directoryName")).isEqualTo("路径-下层");
+        assertThat(listed.get("directoryPath")).isEqualTo("根目录 / 路径-顶层 / 路径-下层");
+    }
+
+    @Test
+    @DisplayName("根目录只列出直接放在根目录的文件")
+    void rootShowsOnlyItsOwnFiles() {
+        String admin = tokenOf(postLogin("admin", "correct-password"));
+        String inside = idOf(postDirectory(admin, "根-里层", null));
+        upload(admin, null, "root-only.txt", "root");
+        upload(admin, inside, "inside-only.txt", "inside");
+
+        ResponseEntity<Map<String, Object>> root = http.exchange(
+                "/directories/root",
+                HttpMethod.GET,
+                new HttpEntity<>(headers(admin, null)),
+                new ParameterizedTypeReference<>() {});
+
+        assertThat(root.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(root.getBody().get("name")).isEqualTo("根目录");
+        assertThat(fileNames(root)).contains("root-only.txt").doesNotContain("inside-only.txt");
+        assertThat(directoryNames(root)).contains("根-里层");
+        assertThat(fileNames(home(admin))).contains("root-only.txt", "inside-only.txt");
+    }
+
     private ResponseEntity<Map<String, Object>> upload(
             String token, String directoryId, String filename, String content) {
         MultiValueMap<String, Object> body = multipart(filename, content);
@@ -252,6 +288,16 @@ class DirectoryLayerHttpTest {
     private static List<String> fileNames(ResponseEntity<Map<String, Object>> response) {
         List<Map<String, Object>> files = (List<Map<String, Object>>) response.getBody().get("files");
         return files.stream().map(file -> (String) file.get("name")).toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> fileNamed(
+            ResponseEntity<Map<String, Object>> response, String name) {
+        List<Map<String, Object>> files = (List<Map<String, Object>>) response.getBody().get("files");
+        return files.stream()
+                .filter(file -> name.equals(file.get("name")))
+                .findFirst()
+                .orElseThrow();
     }
 
     @SuppressWarnings("unchecked")
