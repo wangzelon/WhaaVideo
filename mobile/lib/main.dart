@@ -4,6 +4,7 @@ import 'account_page.dart';
 import 'app_storage.dart';
 import 'directory_picker_page.dart';
 import 'file_search_page.dart';
+import 'image_preview_page.dart';
 import 'library_file.dart';
 import 'local_files.dart';
 import 'mobile_api.dart';
@@ -813,7 +814,7 @@ class _LibraryPageState extends State<LibraryPage> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (file.previewable)
+          if (file.previewable || file.image)
             IconButton(
               tooltip: '预览',
               onPressed: () => _openPreview(file),
@@ -859,12 +860,18 @@ class _LibraryPageState extends State<LibraryPage> {
     final token = _token;
     if (token == null) return;
     await Navigator.of(context).push<void>(MaterialPageRoute<void>(
-      builder: (_) => OfficePreviewPage(
-        apiBaseUrl: _baseUrl,
-        token: token,
-        file: file,
-        onUnauthorized: _expireSession,
-      ),
+      builder: (_) => file.image
+          ? ImagePreviewPage(
+              apiBaseUrl: _baseUrl,
+              token: token,
+              file: file,
+            )
+          : OfficePreviewPage(
+              apiBaseUrl: _baseUrl,
+              token: token,
+              file: file,
+              onUnauthorized: _expireSession,
+            ),
     ));
   }
 

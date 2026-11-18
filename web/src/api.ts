@@ -130,6 +130,15 @@ export async function logout(): Promise<void> {
   forget();
 }
 
+/** Loads a picture's bytes so the page can show it with the login attached. */
+export async function inlineImage(fileId: string): Promise<Blob> {
+  const response = await fetch(`/files/${fileId}/inline`, {
+    headers: { Authorization: `Bearer ${token.value}` },
+  });
+  if (!response.ok) throw failure(response);
+  return response.blob();
+}
+
 /** Saves the original of a file through the browser's download mechanism. */
 export async function downloadOriginal(fileId: string, fileName: string): Promise<void> {
   const response = await fetch(`/files/${fileId}/original`, {

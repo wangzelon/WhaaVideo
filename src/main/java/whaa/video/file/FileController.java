@@ -173,6 +173,35 @@ public class FileController {
         }
     }
 
+    /**
+     * The bytes of a picture, for both account kinds. Only images are served
+     * here: the original of anything else stays an administrator-only download.
+     */
+    @GetMapping("/files/{id}/inline")
+    public ResponseEntity<byte[]> inline(@PathVariable UUID id) {
+        LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!FileFormats.image(file.contentExtension())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        byte[] body;
+        try {
+            body = originals.get(file.objectKey());
+        } catch (RuntimeException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(FileFormats.mimeType(file.contentExtension())))
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.inline()
+                                .filename(file.name(), StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(body);
+    }
+
     @GetMapping("/files/{id}/original")
     public ResponseEntity<byte[]> original(@PathVariable UUID id) {
         LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

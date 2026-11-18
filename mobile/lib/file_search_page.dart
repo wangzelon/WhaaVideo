@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'image_preview_page.dart';
 import 'library_file.dart';
 import 'mobile_api.dart';
 import 'office_preview_page.dart';
@@ -70,12 +71,18 @@ class _FileSearchPageState extends State<FileSearchPage> {
 
   Future<void> _openPreview(LibraryFile file) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => OfficePreviewPage(
-        apiBaseUrl: widget.apiBaseUrl,
-        token: widget.token,
-        file: file,
-        onUnauthorized: widget.onUnauthorized,
-      ),
+      builder: (_) => file.image
+          ? ImagePreviewPage(
+              apiBaseUrl: widget.apiBaseUrl,
+              token: widget.token,
+              file: file,
+            )
+          : OfficePreviewPage(
+              apiBaseUrl: widget.apiBaseUrl,
+              token: widget.token,
+              file: file,
+              onUnauthorized: widget.onUnauthorized,
+            ),
     ));
   }
 
@@ -150,7 +157,7 @@ class _FileSearchPageState extends State<FileSearchPage> {
 
   Widget _fileTile(LibraryFile file) {
     final actions = <Widget>[
-      if (file.previewable)
+      if (file.previewable || file.image)
         IconButton(
           tooltip: '预览',
           onPressed: () => _openPreview(file),

@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import DirectoryPicker from "../components/DirectoryPicker.vue";
 import AppModal from "../components/AppModal.vue";
-import { ApiError, administrator, api, downloadOriginal, token } from "../api";
+import { ApiError, administrator, api, downloadOriginal, inlineImage, token } from "../api";
 import type {
   DirectoryChoice,
   LibraryFile,
@@ -30,11 +30,27 @@ const uploadTarget = ref<DirectoryChoice>({ ...rootChoice });
 const uploadPickerOpen = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
+const storedPageSize = Number(localStorage.getItem("whaa-page-size"));
+const pageSize = ref(
+  PAGE_SIZE_OPTIONS.includes(storedPageSize) ? storedPageSize : 10,
+);
 const page = ref(0);
 const total = ref(0);
 const searchResults = ref<LibraryFile[] | null>(null);
-const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
+const pageCount = computed(() =>
+  Math.max(1, Math.ceil(total.value / pageSize.value)),
+);
+
+function changePageSize(): void {
+  localStorage.setItem("whaa-page-size", String(pageSize.value));
+  page.value = 0;
+  if (searching.value) {
+    applySearchPage();
+    return;
+  }
+  void load();
+}
 
 const renameTarget = ref<LibraryFile | null>(null);
 const renameName = ref("");
@@ -45,6 +61,9 @@ const tagsText = ref("");
 
 const previewFile = ref<LibraryFile | null>(null);
 const previewError = ref("");
+const imageFile = ref<LibraryFile | null>(null);
+const imageUrl = ref("");
+const imageError = ref("");
 const watchFile = ref<LibraryFile | null>(null);
 const playbackError = ref("");
 const videoElement = ref<HTMLVideoElement | null>(null);
@@ -79,7 +98,7 @@ async function load(): Promise<void> {
   loading.value = true;
   error.value = "";
   try {
-    const query = `page=${page.value}&size=${PAGE_SIZE}`;
+    const query = `page=${page.value}&size=${pageSize.value}`;
     const path = props.filter
       ? `/files?${query}&directoryId=${encodeURIComponent(props.filter.id)}`
       : `/files?${query}`;
@@ -110,7 +129,10 @@ async function goPage(next: number): Promise<void> {
 function applySearchPage(): void {
   const all = searchResults.value ?? [];
   total.value = all.length;
-  files.value = all.slice(page.value * PAGE_SIZE, (page.value + 1) * PAGE_SIZE);
+  files.value = all.slice(
+    page.value * pageSize.value,
+    (page.value + 1) * pageSize.value,
+  );
   schedulePoll();
 }
 
@@ -285,6 +307,10 @@ async function download(file: LibraryFile): Promise<void> {
 
 async function openPreview(file: LibraryFile): Promise<void> {
   error.value = "";
+  if (file.image) {
+    await openImage(file);
+    return;
+  }
   previewError.value = "";
   previewFile.value = file;
   await nextTick();
@@ -296,6 +322,25 @@ async function openPreview(file: LibraryFile): Promise<void> {
   } catch (caught) {
     previewError.value = messageOf(caught, "预览服务暂不可用");
   }
+}
+
+async function openImage(file: LibraryFile): Promise<void> {
+  closeImage();
+  imageFile.value = file;
+  imageError.value = "";
+  try {
+    const blob = await inlineImage(file.id);
+    imageUrl.value = URL.createObjectURL(blob);
+  } catch (caught) {
+    imageError.value = messageOf(caught, "图片没有加载");
+  }
+}
+
+function closeImage(): void {
+  if (imageUrl.value) URL.revokeObjectURL(imageUrl.value);
+  imageUrl.value = "";
+  imageFile.value = null;
+  imageError.value = "";
 }
 
 function closePreview(): void {
@@ -419,6 +464,7 @@ watch(
 onBeforeUnmount(() => {
   if (pollTimer !== undefined) window.clearInterval(pollTimer);
   closePreview();
+  closeImage();
   closePlayback();
 });
 
@@ -498,7 +544,7 @@ void load();
               <td>
                 <div class="actions">
                   <button
-                    v-if="file.previewable"
+                    v-if="file.previewable || file.image"
                     class="btn btn-quiet"
                     type="button"
                     @click="openPreview(file)"
@@ -546,6 +592,14 @@ void load();
       </p>
 
       <div v-if="total > 0" class="pagination">
+        <label class="page-size">
+          每页
+          <select v-model.number="pageSize" @change="changePageSize">
+            <option v-for="option in PAGE_SIZE_OPTIONS" :key="option" :value="option">
+              {{ option }} 条
+            </option>
+          </select>
+        </label>
         <button
           class="btn"
           type="button"
@@ -633,6 +687,19 @@ void load();
   >
     <p v-if="previewError" class="error-line">{{ previewError }}</p>
     <div id="onlyoffice-editor" class="onlyoffice"></div>
+  </AppModal>
+
+  <AppModal
+    :open="imageFile !== null"
+    :title="imageFile ? `预览 ${imageFile.name}` : '预览'"
+    wide
+    @close="closeImage"
+  >
+    <p v-if="imageError" class="error-line">{{ imageError }}</p>
+    <div class="image-view">
+      <img v-if="imageUrl" :src="imageUrl" :alt="imageFile?.name ?? '图片预览'" />
+      <p v-else class="muted">正在加载图片…</p>
+    </div>
   </AppModal>
 
   <AppModal

@@ -25,6 +25,14 @@ public final class FileFormats {
         return "pdf".equals(extension) || officeDocument(extension);
     }
 
+    /** Pictures the clients can show directly, without a document server. */
+    public static boolean image(String extension) {
+        return switch (extension) {
+            case "jpg", "jpeg", "png", "gif", "webp", "bmp" -> true;
+            default -> false;
+        };
+    }
+
     public static boolean video(String extension) {
         return switch (extension) {
             case "mp4", "mkv", "avi", "mov", "webm", "m4v", "flv" -> true;
@@ -38,6 +46,11 @@ public final class FileFormats {
             case "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
             case "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
             case "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+            case "jpg", "jpeg" -> "image/jpeg";
+            case "png" -> "image/png";
+            case "gif" -> "image/gif";
+            case "webp" -> "image/webp";
+            case "bmp" -> "image/bmp";
             default -> "application/octet-stream";
         };
     }
