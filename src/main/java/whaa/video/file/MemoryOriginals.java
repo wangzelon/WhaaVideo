@@ -1,6 +1,7 @@
 package whaa.video.file;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -17,6 +18,11 @@ class MemoryOriginals implements Originals {
     @Override
     public void put(String key, byte[] body) {
         stored.put(key, body.clone());
+    }
+
+    @Override
+    public void put(String key, InputStream body, long length) throws IOException {
+        stored.put(key, body.readAllBytes());
     }
 
     @Override

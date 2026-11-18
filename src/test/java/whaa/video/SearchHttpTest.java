@@ -99,7 +99,8 @@ class SearchHttpTest {
 
         ResponseEntity<Map<String, Object>> byName = search(admin, "NOTES");
         assertThat(fileNames(byName)).containsExactly("newer-notes.txt", "older-notes.txt");
-        assertThat(fileById(byName, newer).get("previewable")).isEqualTo(false);
+        // 纯文本现在可以预览，但它仍然只是入库的文件，不能播放。
+        assertThat(fileById(byName, newer).get("previewable")).isEqualTo(true);
         assertThat(fileById(byName, newer).get("watchable")).isEqualTo(false);
         assertThat(fileNames(search(admin, "safety"))).containsExactly("newer-notes.txt");
     }

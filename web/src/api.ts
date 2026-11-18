@@ -44,6 +44,7 @@ function failure(response: Response): ApiError {
     403: "当前账号无权执行这个操作",
     404: "找不到对应的内容",
     409: "服务器拒绝了这次操作",
+    413: "文件太大：单个文件最大 5 GB",
   };
   return new ApiError(
     response.status,

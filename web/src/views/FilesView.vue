@@ -29,6 +29,7 @@ const rootChoice: DirectoryChoice = { id: "root", name: "根目录" };
 const uploadTarget = ref<DirectoryChoice>({ ...rootChoice });
 const uploadPickerOpen = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
+const uploadStatus = ref("");
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 const storedPageSize = Number(localStorage.getItem("whaa-page-size"));
@@ -159,24 +160,58 @@ async function refresh(): Promise<void> {
   await load();
 }
 
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024 * 1024;
+
 async function upload(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
+  const chosen = Array.from(input.files ?? []);
   input.value = "";
-  if (!file) return;
-  busy.value = true;
+  if (!chosen.length) return;
+
   error.value = "";
+  const oversized = chosen.find((file) => file.size > MAX_UPLOAD_BYTES);
+  if (oversized) {
+    error.value = `“${oversized.name}”超过 5 GB，单个文件最大 5 GB`;
+    return;
+  }
+  const totalBytes = chosen.reduce((sum, file) => sum + file.size, 0);
+  if (totalBytes > MAX_UPLOAD_BYTES) {
+    error.value = "这次选的文件加起来超过 5 GB，请分批上传";
+    return;
+  }
+
+  busy.value = true;
+  const failures: string[] = [];
+  let uploaded = 0;
   try {
-    await api.upload<LibraryFile>("/files", file, {
-      directoryId: uploadDirectory.value,
-    });
-    emit("notice", `“${file.name}”已入库到“${uploadTarget.value.name}”`);
-    page.value = 0;
-    await refresh();
-  } catch (caught) {
-    error.value = messageOf(caught, "文件没有入库");
+    for (const [index, file] of chosen.entries()) {
+      uploadStatus.value = `正在上传 ${index + 1}/${chosen.length}：${file.name}`;
+      try {
+        await api.upload<LibraryFile>("/files", file, {
+          directoryId: uploadDirectory.value,
+        });
+        uploaded += 1;
+      } catch (caught) {
+        failures.push(`${file.name}（${messageOf(caught, "没有入库")}）`);
+      }
+    }
+    if (uploaded > 0) {
+      page.value = 0;
+      await refresh();
+    }
+    if (failures.length === 0) {
+      emit(
+        "notice",
+        chosen.length === 1
+          ? `“${chosen[0].name}”已入库到“${uploadTarget.value.name}”`
+          : `${uploaded} 个文件已入库到“${uploadTarget.value.name}”`,
+      );
+    } else {
+      error.value = `${uploaded} 个成功，${failures.length} 个失败：${failures.join("；")}`;
+    }
   } finally {
     busy.value = false;
+    uploadStatus.value = "";
   }
 }
 
@@ -523,11 +558,13 @@ void load();
             class="btn btn-primary"
             type="button"
             :disabled="busy"
+            title="可以多选；单个文件最大 5 GB，一次最多 5 GB"
             @click="chooseFile"
           >
             上传文件
           </button>
-          <input ref="fileInput" type="file" hidden @change="upload" />
+          <span class="muted small">可多选 · 单个文件最大 5 GB</span>
+          <input ref="fileInput" type="file" multiple hidden @change="upload" />
         </template>
         <form class="search" @submit.prevent="runSearch">
           <input v-model="query" placeholder="按文件名或标签搜索整棵树" aria-label="搜索" />
@@ -535,6 +572,7 @@ void load();
         </form>
       </div>
 
+      <p v-if="uploadStatus" class="muted small">{{ uploadStatus }}</p>
       <p v-if="error" class="error-line">{{ error }}</p>
       <p v-if="loading" class="muted">加载中…</p>
 

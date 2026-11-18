@@ -2,6 +2,7 @@ package whaa.video.file;
 
 import java.net.URI;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,6 +54,13 @@ class S3Originals implements Originals {
     @Override
     public void put(String key, byte[] body) {
         client.putObject(PutObjectRequest.builder().bucket(bucket).key(key).build(), RequestBody.fromBytes(body));
+    }
+
+    @Override
+    public void put(String key, InputStream body, long length) {
+        client.putObject(
+                PutObjectRequest.builder().bucket(bucket).key(key).build(),
+                RequestBody.fromInputStream(body, length));
     }
 
     @Override

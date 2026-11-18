@@ -17,11 +17,13 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import io.zonky.test.db.AutoConfigureEmbeddedDatabase;
 
 @AutoConfigureEmbeddedDatabase(provider = AutoConfigureEmbeddedDatabase.DatabaseProvider.ZONKY)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
@@ -63,7 +65,7 @@ class ImagePreviewHttpTest {
     @DisplayName("非图片文件不能从图片地址取")
     void nonPicturesAreNotServedInline() {
         String admin = tokenOf(postLogin("admin", "correct-password"));
-        String fileId = idOf(upload(admin, "notes.txt", "text bytes"));
+        String fileId = idOf(upload(admin, "archive.zip", "zip bytes"));
 
         assertThat(inline(admin, fileId).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }

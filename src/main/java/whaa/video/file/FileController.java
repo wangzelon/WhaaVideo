@@ -74,8 +74,8 @@ public class FileController {
         }
         Directory directory = directory(directoryId);
         String key = UUID.randomUUID().toString();
-        try {
-            originals.put(key, file.getBytes());
+        try (var body = file.getInputStream()) {
+            originals.put(key, body, file.getSize());
         } catch (IOException ex) {
             log.warn("Upload could not be read");
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);

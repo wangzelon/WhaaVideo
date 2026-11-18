@@ -40,14 +40,14 @@ class FileHttpTest {
         String admin = tokenOf(postLogin("admin", "correct-password"));
         String directoryId = (String) postDirectory(admin, "培训").getBody().get("id");
 
-        ResponseEntity<Map<String, Object>> uploaded = upload(admin, directoryId, "notes.txt", "hello");
+        ResponseEntity<Map<String, Object>> uploaded = upload(admin, directoryId, "notes.zip", "hello");
 
         assertThat(uploaded.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        assertThat(uploaded.getBody().get("name")).isEqualTo("notes.txt");
+        assertThat(uploaded.getBody().get("name")).isEqualTo("notes.zip");
         assertThat(uploaded.getBody().get("previewable")).isEqualTo(false);
         assertThat(uploaded.getBody().get("watchable")).isEqualTo(false);
-        assertThat(fileNames(home(admin))).contains("notes.txt");
-        assertThat(fileNames(openDirectory(admin, directoryId))).containsExactly("notes.txt");
+        assertThat(fileNames(home(admin))).contains("notes.zip");
+        assertThat(fileNames(openDirectory(admin, directoryId))).containsExactly("notes.zip");
     }
 
     @Test
