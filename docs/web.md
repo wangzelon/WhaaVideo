@@ -23,7 +23,7 @@
 
 列表按每页默认 10 个分页：分页条左边可以选 10 / 20 / 50 / 100 条，改完回到第 1 页；右边是「上一页 / 下一页」和「第 X / Y 页 · 共 N 个」，越界页拿不到数据。搜索结果是同一套分页控件在本地切页。上传成功后回到第 1 页，新文件就在最上面。
 
-能预览的是 PDF、docx、xlsx、pptx 和图片（jpg/jpeg/png/gif/webp/bmp）。PDF 和 Office 文件点「预览」会在弹窗里由 ONLYOFFICE 只读打开，配置由 `GET /files/{id}/preview` 现签，Document Server 再用短时地址回取原件；图片点「预览」直接在弹窗里显示，字节由 `GET /files/{id}/inline` 带着登录返回，两种账号都能看。转码完成的视频点「播放」，弹窗里用 hls.js 播 HLS。其它格式（比如 txt）只入库，没有预览和播放按钮。
+能预览的是 PDF、docx、xlsx、pptx、纯文本（txt）和图片（jpg/jpeg/png/gif/webp/bmp）。PDF 和 Office 文件点「预览」会在弹窗里由 ONLYOFFICE 只读打开，配置由 `GET /files/{id}/preview` 现签，Document Server 再用短时地址回取原件；图片和纯文本点「预览」直接在弹窗里显示（图片缩放不裁切，文本等宽排版），字节由 `GET /files/{id}/inline` 带着登录返回，两种账号都能看。纯文本没有走 ONLYOFFICE，因为它的文字编辑器每打开一个新的 txt 都会先弹「选择 TXT 选项」让人选编码，直接显示更顺。转码完成的视频点「播放」，弹窗里用 hls.js 播 HLS。其它格式（比如 zip）只入库，没有预览和播放按钮。
 
 ![资源库](screenshots/web-files.png)
 

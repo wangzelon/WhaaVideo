@@ -85,7 +85,7 @@ class OnlyOfficePreviewConfig {
     private static String documentType(String extension) {
         return switch (extension) {
             case "pdf" -> "pdf";
-            case "docx" -> "word";
+            case "txt", "docx" -> "word";
             case "xlsx" -> "cell";
             case "pptx" -> "slide";
             default -> throw new IllegalArgumentException("Unsupported preview file type");

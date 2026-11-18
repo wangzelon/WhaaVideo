@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import DirectoryPicker from "../components/DirectoryPicker.vue";
 import AppModal from "../components/AppModal.vue";
-import { ApiError, administrator, api, downloadOriginal, inlineImage, token } from "../api";
+import { ApiError, administrator, api, downloadOriginal, inlineImage, inlineText, token } from "../api";
 import type {
   DirectoryChoice,
   LibraryFile,
@@ -64,6 +64,9 @@ const previewError = ref("");
 const imageFile = ref<LibraryFile | null>(null);
 const imageUrl = ref("");
 const imageError = ref("");
+const textFile = ref<LibraryFile | null>(null);
+const textContent = ref("");
+const textError = ref("");
 const watchFile = ref<LibraryFile | null>(null);
 const playbackError = ref("");
 const videoElement = ref<HTMLVideoElement | null>(null);
@@ -311,6 +314,10 @@ async function openPreview(file: LibraryFile): Promise<void> {
     await openImage(file);
     return;
   }
+  if (file.text) {
+    await openText(file);
+    return;
+  }
   previewError.value = "";
   previewFile.value = file;
   await nextTick();
@@ -334,6 +341,23 @@ async function openImage(file: LibraryFile): Promise<void> {
   } catch (caught) {
     imageError.value = messageOf(caught, "图片没有加载");
   }
+}
+
+async function openText(file: LibraryFile): Promise<void> {
+  closeText();
+  textFile.value = file;
+  textError.value = "";
+  try {
+    textContent.value = await inlineText(file.id);
+  } catch (caught) {
+    textError.value = messageOf(caught, "文本没有加载");
+  }
+}
+
+function closeText(): void {
+  textContent.value = "";
+  textFile.value = null;
+  textError.value = "";
 }
 
 function closeImage(): void {
@@ -465,6 +489,7 @@ onBeforeUnmount(() => {
   if (pollTimer !== undefined) window.clearInterval(pollTimer);
   closePreview();
   closeImage();
+  closeText();
   closePlayback();
 });
 
@@ -544,7 +569,7 @@ void load();
               <td>
                 <div class="actions">
                   <button
-                    v-if="file.previewable || file.image"
+                    v-if="file.previewable || file.image || file.text"
                     class="btn btn-quiet"
                     type="button"
                     @click="openPreview(file)"
@@ -700,6 +725,16 @@ void load();
       <img v-if="imageUrl" :src="imageUrl" :alt="imageFile?.name ?? '图片预览'" />
       <p v-else class="muted">正在加载图片…</p>
     </div>
+  </AppModal>
+
+  <AppModal
+    :open="textFile !== null"
+    :title="textFile ? `预览 ${textFile.name}` : '预览'"
+    wide
+    @close="closeText"
+  >
+    <p v-if="textError" class="error-line">{{ textError }}</p>
+    <pre v-else class="text-view">{{ textContent || "正在加载文本…" }}</pre>
   </AppModal>
 
   <AppModal

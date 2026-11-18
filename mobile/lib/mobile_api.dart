@@ -65,6 +65,21 @@ class MobileApi {
     }
   }
 
+  /// Reads a plain text file as it was uploaded, decoded as UTF-8.
+  Future<String> text(String path) async {
+    final response = await http.get(_uri(path), headers: _authorization);
+    if (response.statusCode == 401) {
+      throw const MobileApiException(401, '登录已过期，请重新登录');
+    }
+    if (response.statusCode != 200) {
+      throw MobileApiException(
+        response.statusCode,
+        _messageFor(response.statusCode),
+      );
+    }
+    return utf8.decode(response.bodyBytes, allowMalformed: true);
+  }
+
   /// Ends this login on the server. Other phones and the web keep theirs.
   Future<void> endLogin() async {
     try {

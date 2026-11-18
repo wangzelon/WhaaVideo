@@ -4,6 +4,7 @@ class LibraryFile {
     required this.name,
     required this.previewable,
     required this.image,
+    required this.text,
     required this.watchable,
     required this.tags,
     this.videoStatus,
@@ -14,6 +15,7 @@ class LibraryFile {
   final String name;
   final bool previewable;
   final bool image;
+  final bool text;
   final bool watchable;
   final List<String> tags;
   final String? videoStatus;
@@ -24,6 +26,7 @@ class LibraryFile {
         name: json['name'] as String? ?? '',
         previewable: json['previewable'] as bool? ?? false,
         image: json['image'] as bool? ?? false,
+        text: json['text'] as bool? ?? false,
         watchable: json['watchable'] as bool? ?? false,
         tags: (json['tags'] as List<dynamic>? ?? []).cast<String>(),
         videoStatus: json['videoStatus'] as String?,

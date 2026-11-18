@@ -139,6 +139,15 @@ export async function inlineImage(fileId: string): Promise<Blob> {
   return response.blob();
 }
 
+/** Loads a plain text file's content, decoded as UTF-8. */
+export async function inlineText(fileId: string): Promise<string> {
+  const response = await fetch(`/files/${fileId}/inline`, {
+    headers: { Authorization: `Bearer ${token.value}` },
+  });
+  if (!response.ok) throw failure(response);
+  return response.text();
+}
+
 /** Saves the original of a file through the browser's download mechanism. */
 export async function downloadOriginal(fileId: string, fileName: string): Promise<void> {
   const response = await fetch(`/files/${fileId}/original`, {

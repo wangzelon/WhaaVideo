@@ -4,6 +4,7 @@ import 'image_preview_page.dart';
 import 'library_file.dart';
 import 'mobile_api.dart';
 import 'office_preview_page.dart';
+import 'text_preview_page.dart';
 import 'video_playback_page.dart';
 
 class FileSearchPage extends StatefulWidget {
@@ -70,20 +71,28 @@ class _FileSearchPageState extends State<FileSearchPage> {
   }
 
   Future<void> _openPreview(LibraryFile file) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => file.image
-          ? ImagePreviewPage(
-              apiBaseUrl: widget.apiBaseUrl,
-              token: widget.token,
-              file: file,
-            )
-          : OfficePreviewPage(
-              apiBaseUrl: widget.apiBaseUrl,
-              token: widget.token,
-              file: file,
-              onUnauthorized: widget.onUnauthorized,
-            ),
-    ));
+    final page = file.image
+        ? ImagePreviewPage(
+            apiBaseUrl: widget.apiBaseUrl,
+            token: widget.token,
+            file: file,
+          )
+        : file.text
+            ? TextPreviewPage(
+                apiBaseUrl: widget.apiBaseUrl,
+                token: widget.token,
+                file: file,
+                onUnauthorized: widget.onUnauthorized,
+              )
+            : OfficePreviewPage(
+                apiBaseUrl: widget.apiBaseUrl,
+                token: widget.token,
+                file: file,
+                onUnauthorized: widget.onUnauthorized,
+              );
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => page),
+    );
   }
 
   Future<void> _playVideo(LibraryFile file) async {
@@ -157,7 +166,7 @@ class _FileSearchPageState extends State<FileSearchPage> {
 
   Widget _fileTile(LibraryFile file) {
     final actions = <Widget>[
-      if (file.previewable || file.image)
+      if (file.previewable || file.image || file.text)
         IconButton(
           tooltip: '预览',
           onPressed: () => _openPreview(file),

@@ -12,6 +12,7 @@ export interface LibraryFile {
   directoryPath: string;
   previewable: boolean;
   image: boolean;
+  text: boolean;
   watchable: boolean;
   videoStatus: "PENDING" | "READY" | "FAILED" | null;
   transcodeError?: string | null;

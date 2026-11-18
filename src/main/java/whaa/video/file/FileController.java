@@ -174,13 +174,15 @@ public class FileController {
     }
 
     /**
-     * The bytes of a picture, for both account kinds. Only images are served
-     * here: the original of anything else stays an administrator-only download.
+     * The bytes of a picture or a plain text file, for both account kinds. Only
+     * those two kinds are served here: the original of anything else stays an
+     * administrator-only download.
      */
     @GetMapping("/files/{id}/inline")
     public ResponseEntity<byte[]> inline(@PathVariable UUID id) {
         LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if (!FileFormats.image(file.contentExtension())) {
+        String extension = file.contentExtension();
+        if (!FileFormats.image(extension) && !FileFormats.text(extension)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         byte[] body;
@@ -190,7 +192,7 @@ public class FileController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(FileFormats.mimeType(file.contentExtension())))
+                .contentType(MediaType.parseMediaType(FileFormats.mimeType(extension)))
                 .header(
                         HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.inline()

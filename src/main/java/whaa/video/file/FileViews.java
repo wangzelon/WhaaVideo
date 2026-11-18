@@ -31,6 +31,7 @@ public final class FileViews {
         result.put("directoryPath", pathOf(file.directory()));
         result.put("previewable", file.previewable());
         result.put("image", FileFormats.image(file.contentExtension()));
+        result.put("text", FileFormats.text(file.contentExtension()));
         result.put("watchable", file.watchable());
         result.put("videoStatus", file.videoStatus() == null ? null : file.videoStatus().name());
         result.put("transcodeError", administrator ? file.transcodeError() : null);

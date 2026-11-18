@@ -12,6 +12,7 @@ import 'office_preview_page.dart';
 import 'server_address.dart';
 import 'server_settings_page.dart';
 import 'source_page.dart';
+import 'text_preview_page.dart';
 import 'video_playback_page.dart';
 
 void main() => runApp(const WhaaVideoApp());
@@ -814,7 +815,7 @@ class _LibraryPageState extends State<LibraryPage> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (file.previewable || file.image)
+          if (file.previewable || file.image || file.text)
             IconButton(
               tooltip: '预览',
               onPressed: () => _openPreview(file),
@@ -859,20 +860,28 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _openPreview(LibraryFile file) async {
     final token = _token;
     if (token == null) return;
-    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
-      builder: (_) => file.image
-          ? ImagePreviewPage(
-              apiBaseUrl: _baseUrl,
-              token: token,
-              file: file,
-            )
-          : OfficePreviewPage(
-              apiBaseUrl: _baseUrl,
-              token: token,
-              file: file,
-              onUnauthorized: _expireSession,
-            ),
-    ));
+    final page = file.image
+        ? ImagePreviewPage(
+            apiBaseUrl: _baseUrl,
+            token: token,
+            file: file,
+          )
+        : file.text
+            ? TextPreviewPage(
+                apiBaseUrl: _baseUrl,
+                token: token,
+                file: file,
+                onUnauthorized: _expireSession,
+              )
+            : OfficePreviewPage(
+                apiBaseUrl: _baseUrl,
+                token: token,
+                file: file,
+                onUnauthorized: _expireSession,
+              );
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => page),
+    );
   }
 
   Future<void> _openPlayback(LibraryFile file) async {

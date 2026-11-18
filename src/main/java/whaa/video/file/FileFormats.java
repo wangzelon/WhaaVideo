@@ -22,7 +22,7 @@ public final class FileFormats {
     }
 
     public static boolean previewable(String extension) {
-        return "pdf".equals(extension) || officeDocument(extension);
+        return "pdf".equals(extension) || "txt".equals(extension) || officeDocument(extension);
     }
 
     /** Pictures the clients can show directly, without a document server. */
@@ -31,6 +31,11 @@ public final class FileFormats {
             case "jpg", "jpeg", "png", "gif", "webp", "bmp" -> true;
             default -> false;
         };
+    }
+
+    /** Plain text the clients show in their own text viewer. */
+    public static boolean text(String extension) {
+        return "txt".equals(extension);
     }
 
     public static boolean video(String extension) {
@@ -43,6 +48,7 @@ public final class FileFormats {
     public static String mimeType(String extension) {
         return switch (extension) {
             case "pdf" -> "application/pdf";
+            case "txt" -> "text/plain";
             case "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
             case "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
             case "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation";
