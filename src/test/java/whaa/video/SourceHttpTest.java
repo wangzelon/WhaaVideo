@@ -59,6 +59,28 @@ class SourceHttpTest {
     }
 
     @Test
+    @DisplayName("页面来源解析不到视频时会记下明确错误，而不是静默成功")
+    void aPageSourceWithNoVideosRecordsAnError() throws Exception {
+        videos.createContext("/empty-page", exchange -> {
+            byte[] body = "<html><body><a href='/note.txt'>note</a></body></html>"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/html");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        String admin = tokenOf(postLogin("admin", "correct-password"));
+        String id = idOf(postPageSource(admin, "来源-空页", address("/empty-page"), "root"));
+
+        assertThat(post(admin, "/sources/" + id + "/executions").getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map<String, Object> finished = waitForFinish(admin, id);
+
+        assertThat(finished.get("lastImportedCount")).isEqualTo(0);
+        assertThat((String) finished.get("lastError")).contains("页面上没有解析到视频");
+    }
+
+    @Test
     @DisplayName("执行来源会入库能拿到的地址，并记下没有拿到的地址")
     void anExecutionIngestsWhatItCanAndRecordsTheRest() throws Exception {
         String admin = tokenOf(postLogin("admin", "correct-password"));
@@ -164,6 +186,21 @@ class SourceHttpTest {
         body.put("page", false);
         body.put("directoryId", directoryId);
         body.put("cycleMinutes", cycleMinutes == 0 ? null : cycleMinutes);
+        return http.exchange(
+                "/sources",
+                HttpMethod.POST,
+                new HttpEntity<>(body, headers(token, MediaType.APPLICATION_JSON)),
+                new ParameterizedTypeReference<>() {});
+    }
+
+    private ResponseEntity<Map<String, Object>> postPageSource(
+            String token, String name, String text, String directoryId) {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("name", name);
+        body.put("sourceText", text);
+        body.put("page", true);
+        body.put("directoryId", directoryId);
+        body.put("cycleMinutes", null);
         return http.exchange(
                 "/sources",
                 HttpMethod.POST,

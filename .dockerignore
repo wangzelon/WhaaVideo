@@ -1,5 +1,14 @@
 target
 web
+mobile
+docs
 .git
 .idea
 *.iml
+*.md
+agent-transcripts
+.cursor
+node_modules
+**/node_modules
+**/.dart_tool
+**/build
