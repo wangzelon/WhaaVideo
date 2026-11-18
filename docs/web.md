@@ -13,6 +13,10 @@
 
 下面是两张表：文件（名称、标签、入库时间、操作）和目录（名称、操作）。管理员对文件可以预览、播放、写标签、改名、移动、下载原件、删除；对目录可以打开、改名、移动、删除。普通账号只有预览、播放和打开。点目录整行也能进去。
 
+能预览的是 PDF、docx、xlsx 和 pptx：点「预览」会在弹窗里由 ONLYOFFICE 只读打开，配置由 `GET /files/{id}/preview` 现签，Document Server 再用短时地址回取原件。转码完成的视频点「播放」，弹窗里用 hls.js 播 HLS。其它格式（比如 txt）只入库，没有预览和播放按钮。
+
+![预览](screenshots/web-preview.png)
+
 ![文件库](screenshots/web-library.png)
 
 ## 账号管理
