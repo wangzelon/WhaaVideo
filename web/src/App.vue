@@ -30,7 +30,7 @@ const sections = computed<{ id: Section; label: string }[]>(() => {
   if (administrator.value) {
     items.push(
       { id: "accounts", label: "账号管理" },
-      { id: "sources", label: "来源（爬虫）" },
+      { id: "sources", label: "数据来源" },
     );
   }
   return items;

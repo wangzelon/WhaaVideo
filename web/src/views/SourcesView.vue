@@ -205,7 +205,7 @@ void load();
 <template>
   <section class="panel">
     <header class="panel-head">
-      <h2>来源（爬虫）</h2>
+      <h2>数据来源</h2>
       <div class="row">
         <button class="btn" type="button" :disabled="loading" @click="load">刷新</button>
         <button class="btn btn-primary" type="button" @click="openCreate">新建来源</button>
