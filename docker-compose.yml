@@ -1,19 +1,22 @@
 name: whaavideo
 
+# 口令、账号名、库名和对外端口都从 .env 读取，仓库里不保存任何真实凭据。
+# 首次运行前把 .env.example 复制成 .env 并改掉里面的值；必填项没设时 compose 会直接报错。
+
 services:
   postgres:
     image: postgres:16
     pull_policy: if_not_present
     environment:
-      POSTGRES_USER: whaa
-      POSTGRES_PASSWORD: whaa
-      POSTGRES_DB: whaavideo
+      POSTGRES_USER: ${POSTGRES_USER:-whaa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-whaavideo}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U whaa -d whaavideo"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -23,11 +26,11 @@ services:
     pull_policy: if_not_present
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: whaa
-      MINIO_ROOT_PASSWORD: whaa-whaa-whaa
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-whaa}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
     ports:
-      - "19000:9000"
-      - "19001:9001"
+      - "${MINIO_PORT:-19000}:9000"
+      - "${MINIO_CONSOLE_PORT:-19001}:9001"
     volumes:
       - minio:/data
     healthcheck:
@@ -42,10 +45,14 @@ services:
     depends_on:
       minio:
         condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-whaa}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-whaavideo}
     entrypoint: >
       /bin/sh -c "
-      mc alias set local http://minio:9000 whaa whaa-whaa-whaa &&
-      mc mb --ignore-existing local/whaavideo
+      mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" &&
+      mc mb --ignore-existing \"local/$$STORAGE_BUCKET\"
       "
 
   onlyoffice:
@@ -64,23 +71,23 @@ services:
   api:
     build: .
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/whaavideo
-      SPRING_DATASOURCE_USERNAME: whaa
-      SPRING_DATASOURCE_PASSWORD: whaa
-      WHAA_BOOTSTRAP_LOGIN_NAME: admin
-      WHAA_BOOTSTRAP_PASSWORD: correct-password
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-whaavideo}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-whaa}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      WHAA_BOOTSTRAP_LOGIN_NAME: ${BOOTSTRAP_LOGIN_NAME:-admin}
+      WHAA_BOOTSTRAP_PASSWORD: ${BOOTSTRAP_PASSWORD:?Set BOOTSTRAP_PASSWORD in .env}
       WHAA_STORAGE_ENDPOINT: http://minio:9000
-      WHAA_STORAGE_BUCKET: whaavideo
-      WHAA_STORAGE_ACCESS_KEY: whaa
-      WHAA_STORAGE_SECRET_KEY: whaa-whaa-whaa
-      WHAA_STORAGE_REGION: us-east-1
+      WHAA_STORAGE_BUCKET: ${STORAGE_BUCKET:-whaavideo}
+      WHAA_STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:-whaa}
+      WHAA_STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      WHAA_STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
       WHAA_ONLYOFFICE_PUBLIC_URL: ${WHAA_ONLYOFFICE_PUBLIC_URL:-http://localhost:8081}
       WHAA_ONLYOFFICE_JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:?Set ONLYOFFICE_JWT_SECRET in .env}
       WHAA_PREVIEW_SOURCE_BASE_URL: http://api:8080
-      WHAA_FFMPEG_PATH: ffmpeg
-      WHAA_VIDEO_TRANSCODE_TIMEOUT_MINUTES: 1440
+      WHAA_FFMPEG_PATH: ${FFMPEG_PATH:-ffmpeg}
+      WHAA_VIDEO_TRANSCODE_TIMEOUT_MINUTES: ${VIDEO_TRANSCODE_TIMEOUT_MINUTES:-1440}
     ports:
-      - "8080:8080"
+      - "${API_PORT:-8080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -95,7 +102,7 @@ services:
   web:
     build: ./web
     ports:
-      - "5173:80"
+      - "${WEB_PORT:-5173}:80"
     depends_on:
       - api
 
