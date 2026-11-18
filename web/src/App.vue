@@ -27,8 +27,8 @@ let noticeTimer: number | undefined;
 
 const sections = computed<{ id: Section; label: string }[]>(() => {
   const items: { id: Section; label: string }[] = [
-    { id: "directories", label: "目录" },
-    { id: "files", label: "文件" },
+    { id: "directories", label: "资源目录" },
+    { id: "files", label: "资源库" },
   ];
   if (administrator.value) {
     items.push(
@@ -40,17 +40,17 @@ const sections = computed<{ id: Section; label: string }[]>(() => {
 });
 
 const title = computed(
-  () => sections.value.find((item) => item.id === section.value)?.label ?? "目录",
+  () => sections.value.find((item) => item.id === section.value)?.label ?? "资源目录",
 );
 
 const subtitle = computed(() => {
   switch (section.value) {
     case "directories":
-      return "维护目录；点开一层能看到它的下级目录和这一层的文件";
+      return "维护资源目录；点开一层能看到它的下级目录和这一层的文件";
     case "files":
       return administrator.value
-        ? "维护文件；每一行都显示它所在的目录"
-        : "可以浏览、预览、播放和搜索的文件";
+        ? "维护资源库；每一行都显示它所在的目录"
+        : "可以浏览、预览、播放和搜索的资源";
     case "accounts":
       return "创建账号，改登录名和类型，重设口令，停用或启用";
     default:

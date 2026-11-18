@@ -364,7 +364,7 @@ void load();
   <section class="panel">
     <header class="panel-head">
       <div class="row">
-        <h2>文件</h2>
+        <h2>资源库</h2>
         <span v-if="filter" class="badge">
           只看：{{ filter.name }}
           <button class="link-button" type="button" @click="$emit('clearFilter')">全部</button>

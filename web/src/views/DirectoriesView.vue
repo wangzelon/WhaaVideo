@@ -200,7 +200,7 @@ void load();
       </div>
       <div class="row">
         <button class="btn" type="button" @click="showFilesOfThisLayer">
-          在文件里看这一层
+          在资源库里看这一层
         </button>
         <button class="btn" type="button" :disabled="loading" @click="load">刷新</button>
       </div>
