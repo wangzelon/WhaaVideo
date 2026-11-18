@@ -26,6 +26,11 @@ const searching = ref(false);
 const searchText = ref("");
 const query = ref("");
 
+const rootChoice: DirectoryChoice = { id: "root", name: "根目录" };
+const uploadTarget = ref<DirectoryChoice>({ ...rootChoice });
+const uploadPickerOpen = ref(false);
+const fileInput = ref<HTMLInputElement | null>(null);
+
 const renameTarget = ref<LibraryFile | null>(null);
 const renameName = ref("");
 const moveTarget = ref<LibraryFile | null>(null);
@@ -43,10 +48,16 @@ let onlyOfficeInstance: OnlyOfficeInstance | null = null;
 let hlsPlayer: { destroy(): void } | null = null;
 let pollTimer: number | undefined;
 
-const uploadDirectory = computed(() => props.filter?.id ?? "root");
-const uploadLabel = computed(() =>
-  props.filter ? `上传到“${props.filter.name}”` : "上传到根目录",
-);
+const uploadDirectory = computed(() => uploadTarget.value.id);
+
+function chooseFile(): void {
+  fileInput.value?.click();
+}
+
+function choseUploadDirectory(choice: DirectoryChoice): void {
+  uploadTarget.value = choice;
+  uploadPickerOpen.value = false;
+}
 
 function messageOf(caught: unknown, fallback: string): string {
   return caught instanceof ApiError ? caught.message : fallback;
@@ -91,7 +102,7 @@ async function upload(event: Event): Promise<void> {
     await api.upload<LibraryFile>("/files", file, {
       directoryId: uploadDirectory.value,
     });
-    emit("notice", `“${file.name}”已入库`);
+    emit("notice", `“${file.name}”已入库到“${uploadTarget.value.name}”`);
     await refresh();
   } catch (caught) {
     error.value = messageOf(caught, "文件没有入库");
@@ -344,7 +355,8 @@ function formatTime(value: string): string {
 
 watch(
   () => props.filter,
-  () => {
+  (filter) => {
+    uploadTarget.value = filter ? { ...filter } : { ...rootChoice };
     query.value = "";
     searchText.value = "";
     void load();
@@ -380,10 +392,18 @@ void load();
     <div class="panel-body stack">
       <div class="toolbar">
         <template v-if="administrator">
-          <label class="btn">
-            {{ uploadLabel }}
-            <input type="file" hidden @change="upload" />
-          </label>
+          <button class="btn" type="button" @click="uploadPickerOpen = true">
+            上传位置：{{ uploadTarget.name }}
+          </button>
+          <button
+            class="btn btn-primary"
+            type="button"
+            :disabled="busy"
+            @click="chooseFile"
+          >
+            上传文件
+          </button>
+          <input ref="fileInput" type="file" hidden @change="upload" />
         </template>
         <form class="search" @submit.prevent="runSearch">
           <input v-model="query" placeholder="按文件名或标签搜索整棵树" aria-label="搜索" />
@@ -494,6 +514,13 @@ void load();
     :title="moveTarget ? `把“${moveTarget.name}”移到` : '移动'"
     @close="moveTarget = null"
     @select="moved"
+  />
+
+  <DirectoryPicker
+    :open="uploadPickerOpen"
+    title="选择上传位置"
+    @close="uploadPickerOpen = false"
+    @select="choseUploadDirectory"
   />
 
   <ConfirmDialog
