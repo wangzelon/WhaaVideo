@@ -35,7 +35,7 @@ public final class FakeYtDlpLaunchers {
         return sh;
     }
 
-    static URI sampleSharePage() {
+    public static URI sampleSharePage() {
         return URI.create("https://www.bilibili.com/video/BV1xx411c7mD");
     }
 }

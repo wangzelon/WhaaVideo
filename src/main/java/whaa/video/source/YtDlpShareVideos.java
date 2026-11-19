@@ -17,9 +17,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Resolves public share pages from Xiaohongshu / Douyin / Kuaishou / Bilibili / iQiyi /
- * Tencent Video / Youku through the system {@code yt-dlp} binary. Login walls, paywalls and
- * DRM are reported as failures — they are out of scope for sources.
+ * Downloads public share-page videos through the system {@code yt-dlp} binary. Host matching
+ * comes from {@link ShareHostCatalog}. Login walls, paywalls and DRM are out of scope.
  */
 @Component
 public class YtDlpShareVideos {
@@ -28,27 +27,6 @@ public class YtDlpShareVideos {
 
     public YtDlpShareVideos(@Value("${whaa.video.ytdlp-path:yt-dlp}") String ytdlp) {
         this.ytdlp = ytdlp;
-    }
-
-    public boolean matches(URI page) {
-        String host = page.getHost();
-        if (host == null) return false;
-        String h = host.toLowerCase(Locale.ROOT);
-        return endsWithHost(h, "xiaohongshu.com")
-                || endsWithHost(h, "xhslink.com")
-                || endsWithHost(h, "douyin.com")
-                || endsWithHost(h, "iesdouyin.com")
-                || endsWithHost(h, "kuaishou.com")
-                || endsWithHost(h, "gifshow.com")
-                || endsWithHost(h, "chenzhongtech.com")
-                || endsWithHost(h, "bilibili.com")
-                || endsWithHost(h, "b23.tv")
-                || endsWithHost(h, "iqiyi.com")
-                || endsWithHost(h, "iq.com")
-                || endsWithHost(h, "v.qq.com")
-                || (endsWithHost(h, "qq.com") && pathLooksLikeTencentVideo(page))
-                || endsWithHost(h, "youku.com")
-                || endsWithHost(h, "soku.com");
     }
 
     public String canonicalAddress(URI page) {
@@ -195,15 +173,6 @@ public class YtDlpShareVideos {
             }
         }
         return String.join("&", kept);
-    }
-
-    private static boolean pathLooksLikeTencentVideo(URI page) {
-        String path = page.getPath() == null ? "" : page.getPath().toLowerCase(Locale.ROOT);
-        return path.contains("/x/cover/") || path.contains("/x/page/") || path.startsWith("/v/");
-    }
-
-    private static boolean endsWithHost(String host, String suffix) {
-        return host.equals(suffix) || host.endsWith("." + suffix);
     }
 
     private static boolean containsAny(String haystack, String... needles) {

@@ -93,6 +93,21 @@ class SourceHttpTest {
     }
 
     @Test
+    @DisplayName("页面来源对微博分享页也经 yt-dlp 入库")
+    void aWeiboSharePageSourceIngestsThroughYtDlp() throws Exception {
+        String admin = tokenOf(postLogin("admin", "correct-password"));
+        String id = idOf(postPageSource(
+                admin, "来源-微博", "https://m.weibo.cn/detail/1234567890", "root"));
+
+        assertThat(post(admin, "/sources/" + id + "/executions").getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map<String, Object> finished = waitForFinish(admin, id);
+
+        assertThat(finished.get("lastImportedCount")).isEqualTo(1);
+        assertThat((String) finished.get("lastError")).isBlank();
+        assertThat(fileNames(home(admin))).contains("Fake Share Title.mp4");
+    }
+
+    @Test
     @DisplayName("页面来源解析不到视频时会记下明确错误，而不是静默成功")
     void aPageSourceWithNoVideosRecordsAnError() throws Exception {
         videos.createContext("/empty-page", exchange -> {

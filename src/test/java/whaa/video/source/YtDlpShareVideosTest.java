@@ -14,23 +14,6 @@ class YtDlpShareVideosTest {
     private final YtDlpShareVideos videos = new YtDlpShareVideos("yt-dlp");
 
     @Test
-    @DisplayName("识别小红书抖音快手B站爱奇艺腾讯优酷主机")
-    void matchesSupportedShareHosts() {
-        assertThat(videos.matches(URI.create("https://www.xiaohongshu.com/explore/abc"))).isTrue();
-        assertThat(videos.matches(URI.create("https://xhslink.com/m/xyz"))).isTrue();
-        assertThat(videos.matches(URI.create("https://www.douyin.com/video/123"))).isTrue();
-        assertThat(videos.matches(URI.create("https://v.douyin.com/abc/"))).isTrue();
-        assertThat(videos.matches(URI.create("https://www.kuaishou.com/short-video/abc"))).isTrue();
-        assertThat(videos.matches(URI.create("https://www.bilibili.com/video/BV1xx411c7mD"))).isTrue();
-        assertThat(videos.matches(URI.create("https://b23.tv/abc"))).isTrue();
-        assertThat(videos.matches(URI.create("https://www.iqiyi.com/v_abc.html"))).isTrue();
-        assertThat(videos.matches(URI.create("https://v.qq.com/x/cover/foo/bar.html"))).isTrue();
-        assertThat(videos.matches(URI.create("https://v.youku.com/v_show/id_abc.html"))).isTrue();
-        assertThat(videos.matches(URI.create("https://example.com/video"))).isFalse();
-        assertThat(videos.matches(URI.create("https://m.weibo.cn/detail/1"))).isFalse();
-    }
-
-    @Test
     @DisplayName("规范化分享地址时去掉无关查询参数")
     void canonicalAddressDropsNoiseQuery() {
         URI page = URI.create("https://www.bilibili.com/video/BV1xx411c7mD/?spm_id_from=333&p=2");

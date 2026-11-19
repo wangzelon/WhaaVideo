@@ -43,6 +43,7 @@ public class SourceExecutionJobs {
     private final LibraryFileRepository files;
     private final Originals originals;
     private final VideoTranscodingJobs transcoding;
+    private final ShareHostCatalog shareHosts;
     private final YtDlpShareVideos ytdlp;
     private final Executor executor;
     private final Set<UUID> active = ConcurrentHashMap.newKeySet();
@@ -54,12 +55,14 @@ public class SourceExecutionJobs {
             LibraryFileRepository files,
             Originals originals,
             VideoTranscodingJobs transcoding,
+            ShareHostCatalog shareHosts,
             YtDlpShareVideos ytdlp,
             @Qualifier("sourceExecutionExecutor") Executor executor) {
         this.sources = sources;
         this.files = files;
         this.originals = originals;
         this.transcoding = transcoding;
+        this.shareHosts = shareHosts;
         this.ytdlp = ytdlp;
         this.executor = executor;
     }
@@ -183,50 +186,19 @@ public class SourceExecutionJobs {
                 String address = line.trim();
                 if (address.isBlank()) continue;
                 URI uri = URI.create(address);
-                if (WeiboStatusVideos.statusId(uri).isPresent()) direct.addAll(weiboFetches(uri));
-                else if (ytdlp.matches(uri)) direct.add(ytdlpFetch(uri));
+                if (shareHosts.matches(uri)) direct.add(ytdlpFetch(uri));
                 else direct.add(new VideoFetch(address, address, fileName(address), null));
             }
             return distinctByAddress(direct);
         }
         URI page = URI.create(source.sourceText().trim());
-        if (WeiboStatusVideos.statusId(page).isPresent()) return weiboFetches(page);
-        if (ytdlp.matches(page)) return List.of(ytdlpFetch(page));
+        if (shareHosts.matches(page)) return List.of(ytdlpFetch(page));
         return htmlFetches(page);
     }
 
     private VideoFetch ytdlpFetch(URI page) {
         String address = ytdlp.canonicalAddress(page);
         return new VideoFetch(address, null, "video.mp4", page);
-    }
-
-    private List<VideoFetch> weiboFetches(URI page) throws Exception {
-        var statusId = WeiboStatusVideos.statusId(page);
-        if (statusId.isEmpty()) return List.of();
-        String id = statusId.get();
-        HttpResponse<String> response = http.send(
-                HttpRequest.newBuilder(WeiboStatusVideos.statusApi(id))
-                        .timeout(Duration.ofMinutes(2))
-                        .header("User-Agent", BROWSER_UA)
-                        .header("Accept", "application/json, text/plain, */*")
-                        .header("Referer", WeiboStatusVideos.canonicalAddress(id))
-                        .header("X-Requested-With", "XMLHttpRequest")
-                        .GET()
-                        .build(),
-                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (response.statusCode() < 200 || response.statusCode() >= 300) return List.of();
-        List<WeiboStatusVideos.ResolvedVideo> videos = WeiboStatusVideos.parseStatusJson(response.body(), id);
-        if (videos.isEmpty()) return List.of();
-        String address = WeiboStatusVideos.canonicalAddress(id);
-        if (videos.size() == 1) {
-            WeiboStatusVideos.ResolvedVideo only = videos.get(0);
-            return List.of(new VideoFetch(address, only.downloadUrl(), only.fileName(), null));
-        }
-        List<VideoFetch> fetches = new ArrayList<>();
-        for (WeiboStatusVideos.ResolvedVideo video : videos) {
-            fetches.add(new VideoFetch(address + "#" + video.fileName(), video.downloadUrl(), video.fileName(), null));
-        }
-        return fetches;
     }
 
     private List<VideoFetch> htmlFetches(URI page) throws Exception {

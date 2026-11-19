@@ -13,6 +13,16 @@ docker compose up -d --build
 
 带 `Set ... in .env` 提示的字段是必填项，忘了填 `docker compose config` 就会直接报错，不会带着空口令把容器拉起来。
 
+## 远程调试 API
+
+开发时可用 `docker-compose.debug.yml` 给 **api** 容器打开 JDWP（不是新服务，只是多映射调试口）：
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d api
+```
+
+IDE 用 Remote JVM Debug / Attach 连 `localhost:5005`（可用 `.env` 里的 `DEBUG_PORT` 改宿主机端口）。`suspend=n`，进程会先启动，连上调试器再下断点即可。用完后去掉 debug 文件再 `up`，不要把调试口暴露到公网。
+
 ## 变量
 
 | 变量 | 用途 | 默认值 |

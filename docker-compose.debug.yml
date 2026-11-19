@@ -1,0 +1,13 @@
+# 本机远程调试 API：与 docker-compose.yml 一起用，不要单独 up。
+# 用法：
+#   docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d api
+# IDE 连接 localhost:${DEBUG_PORT:-5005}（Remote JVM Debug / Attach）。
+# 用完后去掉 -f docker-compose.debug.yml 再 up，避免调试口一直开着。
+
+services:
+  api:
+    environment:
+      JAVA_TOOL_OPTIONS: >-
+        -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005
+    ports:
+      - "${DEBUG_PORT:-5005}:5005"
