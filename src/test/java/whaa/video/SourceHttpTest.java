@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -22,7 +23,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import io.zonky.test.db.AutoConfigureEmbeddedDatabase;
+import whaa.video.source.FakeYtDlpLaunchers;
 
 @AutoConfigureEmbeddedDatabase(provider = AutoConfigureEmbeddedDatabase.DatabaseProvider.ZONKY)
 @SpringBootTest(
@@ -32,6 +36,21 @@ import io.zonky.test.db.AutoConfigureEmbeddedDatabase;
             "whaa.bootstrap.password=correct-password"
         })
 class SourceHttpTest {
+
+    private static final Path FAKE_YTDLP;
+
+    static {
+        try {
+            FAKE_YTDLP = FakeYtDlpLaunchers.install();
+        } catch (Exception ex) {
+            throw new ExceptionInInitializerError(ex);
+        }
+    }
+
+    @DynamicPropertySource
+    static void ytdlpPath(DynamicPropertyRegistry registry) {
+        registry.add("whaa.video.ytdlp-path", () -> FAKE_YTDLP.toString());
+    }
 
     @Autowired
     private TestRestTemplate http;
@@ -56,6 +75,21 @@ class SourceHttpTest {
     @AfterEach
     void stopVideoServer() {
         videos.stop(0);
+    }
+
+    @Test
+    @DisplayName("页面来源对 B 站分享页会经 yt-dlp 入库")
+    void aSharePageSourceIngestsThroughYtDlp() throws Exception {
+        String admin = tokenOf(postLogin("admin", "correct-password"));
+        String id = idOf(postPageSource(
+                admin, "来源-B站", "https://www.bilibili.com/video/BV1xx411c7mD", "root"));
+
+        assertThat(post(admin, "/sources/" + id + "/executions").getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map<String, Object> finished = waitForFinish(admin, id);
+
+        assertThat(finished.get("lastImportedCount")).isEqualTo(1);
+        assertThat((String) finished.get("lastError")).isBlank();
+        assertThat(fileNames(home(admin))).contains("Fake Share Title.mp4");
     }
 
     @Test

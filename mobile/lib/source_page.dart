@@ -487,7 +487,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
               onChanged: (value) => setState(() => _page = value),
               title: const Text('页面来源'),
               subtitle: Text(_page
-                  ? '提取页内视频链接；微博分享页走公开状态接口'
+                  ? '页内链接；微博/小红书/抖音/快手/B站/爱奇艺/腾讯/优酷公开分享页'
                   : '每行一条视频直链'),
               contentPadding: EdgeInsets.zero,
             ),

@@ -1,9 +1,8 @@
-/// The address the phone talks to. It is chosen on the phone instead of being
-/// compiled in, so the same build works for the emulator, a phone on the office
-/// network and a deployed server.
+/// The address the phone talks to. It can be changed on the phone; the build
+/// also carries a default used until the user saves another address.
 ///
-/// The build still carries a default: pass
-/// `--dart-define=WHAA_API_BASE_URL=http://192.168.1.10:8080` to change it.
+/// Pass `--dart-define=WHAA_API_BASE_URL=http://192.168.1.10:8080` at build
+/// time (see `build-apk.ps1`, which fills in this machine's LAN IP).
 const defaultApiBaseUrl = String.fromEnvironment(
   'WHAA_API_BASE_URL',
   defaultValue: 'http://10.0.2.2:8080',

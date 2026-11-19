@@ -99,6 +99,18 @@ public class VideoTranscodingJobs {
                 }
             }
             originals.put(prefix + "index.m3u8", Files.readAllBytes(manifest));
+            try {
+                originals.put(prefix + "poster.jpg", extractPosterBytes(input, work));
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                log.warn("Poster extraction interrupted for {}", id);
+            } catch (Exception ex) {
+                log.warn(
+                        "Could not extract poster from original for {}: {}",
+                        id,
+                        ex.getMessage());
+                tryPutPosterFromFirstSegment(output, work, prefix, id);
+            }
             if (files.markVideoReady(id, prefix, VideoStatus.READY) == 0) {
                 removePlaybackArtifacts(id, prefix);
                 return;
@@ -112,6 +124,125 @@ public class VideoTranscodingJobs {
             log.warn("Video transcode failed for {}: {}", id, detail);
         } finally {
             deleteTree(work);
+        }
+    }
+
+    /**
+     * Returns an existing poster, or builds one from the original for older videos
+     * that were transcoded before posters existed. Returns null when unavailable.
+     */
+    public byte[] ensurePoster(LibraryFile file) {
+        if (!file.watchable() || file.playbackKey() == null) {
+            return null;
+        }
+        String key = file.playbackKey() + "poster.jpg";
+        try {
+            return originals.get(key);
+        } catch (IllegalArgumentException missing) {
+            // Fall through and build one.
+        }
+        Path work = null;
+        try {
+            work = Files.createTempDirectory("whaavideo-poster-");
+            Path input = work.resolve("input." + file.contentExtension());
+            originals.copyTo(file.objectKey(), input);
+            byte[] poster = extractPosterBytes(input, work);
+            originals.put(key, poster);
+            return poster;
+        } catch (Exception ex) {
+            log.warn("Could not build poster for {}: {}", file.id(), ex.getMessage());
+            return null;
+        } finally {
+            deleteTree(work);
+        }
+    }
+
+    private void tryPutPosterFromFirstSegment(Path hlsOutput, Path work, String prefix, UUID id) {
+        try {
+            Path firstSegment;
+            try (Stream<Path> artifacts = Files.list(hlsOutput)) {
+                firstSegment = artifacts
+                        .filter(path -> path.getFileName().toString().matches("segment-[0-9]{5,}\\.ts"))
+                        .sorted(Comparator.comparing(path -> path.getFileName().toString()))
+                        .findFirst()
+                        .orElse(null);
+            }
+            if (firstSegment == null) {
+                return;
+            }
+            originals.put(prefix + "poster.jpg", extractPosterBytes(firstSegment, work));
+            log.info("Stored poster from first HLS segment for {}", id);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            log.warn("Poster extraction from segment interrupted for {}", id);
+        } catch (Exception ex) {
+            log.warn("Could not extract poster from segment for {}: {}", id, ex.getMessage());
+        }
+    }
+
+    /**
+     * Grabs an early decoded frame as a JPEG cover for list cards.
+     */
+    private byte[] extractPosterBytes(Path input, Path work)
+            throws IOException, InterruptedException, TimeoutException {
+        IOException lastFailure = null;
+        for (String seek : new String[] {"1", "0"}) {
+            Path poster = work.resolve("poster-" + seek + ".jpg");
+            Path logFile = work.resolve("poster-ffmpeg-" + seek + ".log");
+            try {
+                runPosterFfmpeg(input, poster, logFile, seek);
+                if (Files.isRegularFile(poster) && Files.size(poster) > 0) {
+                    return Files.readAllBytes(poster);
+                }
+                lastFailure = new IOException("FFmpeg 没有生成封面。");
+            } catch (IOException | TimeoutException ex) {
+                lastFailure = ex instanceof IOException io ? io : new IOException(ex);
+            }
+        }
+        throw lastFailure == null ? new IOException("FFmpeg 没有生成封面。") : lastFailure;
+    }
+
+    private void runPosterFfmpeg(Path input, Path poster, Path logFile, String seekSeconds)
+            throws IOException, InterruptedException, TimeoutException {
+        Process process = new ProcessBuilder(
+                        ffmpeg,
+                        "-nostdin",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-y",
+                        "-i",
+                        input.toString(),
+                        "-ss",
+                        seekSeconds,
+                        "-frames:v",
+                        "1",
+                        "-an",
+                        "-f",
+                        "image2",
+                        "-update",
+                        "1",
+                        "-q:v",
+                        "3",
+                        poster.toString())
+                .redirectErrorStream(true)
+                .redirectOutput(logFile.toFile())
+                .start();
+        boolean finished;
+        try {
+            finished = process.waitFor(2, TimeUnit.MINUTES);
+        } catch (InterruptedException ex) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw ex;
+        }
+        if (!finished) {
+            process.destroyForcibly();
+            throw new TimeoutException("封面抽取超时。");
+        }
+        if (process.exitValue() != 0) {
+            String detail = Files.exists(logFile) ? Files.readString(logFile, StandardCharsets.UTF_8).strip() : "";
+            throw new IOException(detail.isBlank() ? "FFmpeg 没有生成封面。" : detail);
         }
     }
 

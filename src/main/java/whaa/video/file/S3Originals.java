@@ -19,6 +19,7 @@ import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.Delete;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
@@ -65,12 +66,33 @@ class S3Originals implements Originals {
 
     @Override
     public byte[] get(String key) {
-        return client.getObjectAsBytes(GetObjectRequest.builder().bucket(bucket).key(key).build()).asByteArray();
+        try {
+            return client.getObjectAsBytes(GetObjectRequest.builder().bucket(bucket).key(key).build())
+                    .asByteArray();
+        } catch (NoSuchKeyException ex) {
+            throw new IllegalArgumentException("Stored file content is missing", ex);
+        } catch (S3Exception ex) {
+            if (ex.statusCode() == 404) {
+                throw new IllegalArgumentException("Stored file content is missing", ex);
+            }
+            throw ex;
+        }
     }
 
     @Override
     public void copyTo(String key, Path destination) throws IOException {
-        client.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build(), ResponseTransformer.toFile(destination));
+        try {
+            client.getObject(
+                    GetObjectRequest.builder().bucket(bucket).key(key).build(),
+                    ResponseTransformer.toFile(destination));
+        } catch (NoSuchKeyException ex) {
+            throw new IllegalArgumentException("Stored file content is missing", ex);
+        } catch (S3Exception ex) {
+            if (ex.statusCode() == 404) {
+                throw new IllegalArgumentException("Stored file content is missing", ex);
+            }
+            throw ex;
+        }
     }
 
     @Override

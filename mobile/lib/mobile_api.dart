@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,12 +8,15 @@ import 'package:http/http.dart' as http;
 ///
 /// Every call carries the login token. A 401 becomes a [MobileApiException]
 /// with status 401 so callers can end the session; other failures carry a
-/// message that can be shown to the user as is.
+/// message that can be shown to the user as is. Network hangs stop after
+/// [_timeout] so the UI never spins forever.
 class MobileApi {
   const MobileApi({required this.baseUrl, required this.token});
 
   final String baseUrl;
   final String token;
+
+  static const Duration _timeout = Duration(seconds: 12);
 
   /// Opens a login and returns its token.
   static Future<String> login({
@@ -21,29 +25,41 @@ class MobileApi {
     required String password,
   }) async {
     final root = baseUrl.replaceFirst(RegExp(r'/+$'), '');
-    final response = await http.post(
-      Uri.parse('$root/logins'),
-      headers: <String, String>{'Content-Type': 'application/json'},
-      body: jsonEncode(<String, String>{
-        'loginName': loginName,
-        'password': password,
-      }),
-    );
-    if (response.statusCode == 401 || response.statusCode == 400) {
-      throw const MobileApiException(401, '登录名或口令不正确');
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$root/logins'),
+            headers: <String, String>{'Content-Type': 'application/json'},
+            body: jsonEncode(<String, String>{
+              'loginName': loginName,
+              'password': password,
+            }),
+          )
+          .timeout(_timeout);
+      if (response.statusCode == 401 || response.statusCode == 400) {
+        throw const MobileApiException(401, '登录名或口令不正确');
+      }
+      if (response.statusCode != 200) {
+        throw MobileApiException(
+          response.statusCode,
+          '登录没有完成（${response.statusCode}）',
+        );
+      }
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final token = body['token'] as String?;
+      if (token == null || token.isEmpty) {
+        throw const MobileApiException(null, '服务器返回了无法识别的数据');
+      }
+      return token;
+    } on MobileApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const MobileApiException(null, '无法连接服务器，请稍后重试');
+    } on SocketException {
+      throw const MobileApiException(null, '无法连接服务器，请稍后重试');
+    } on http.ClientException {
+      throw const MobileApiException(null, '无法连接服务器，请稍后重试');
     }
-    if (response.statusCode != 200) {
-      throw MobileApiException(
-        response.statusCode,
-        '登录没有完成（${response.statusCode}）',
-      );
-    }
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    final token = body['token'] as String?;
-    if (token == null || token.isEmpty) {
-      throw const MobileApiException(null, '服务器返回了无法识别的数据');
-    }
-    return token;
   }
 
   /// Checks that something answers at [baseUrl]. A login-protected answer means
@@ -67,7 +83,9 @@ class MobileApi {
 
   /// Reads a plain text file as it was uploaded, decoded as UTF-8.
   Future<String> text(String path) async {
-    final response = await http.get(_uri(path), headers: _authorization);
+    final response = await _timed(
+      () => http.get(_uri(path), headers: _authorization),
+    );
     if (response.statusCode == 401) {
       throw const MobileApiException(401, '登录已过期，请重新登录');
     }
@@ -83,7 +101,9 @@ class MobileApi {
   /// Ends this login on the server. Other phones and the web keep theirs.
   Future<void> endLogin() async {
     try {
-      await http.delete(_uri('/logins/current'), headers: _authorization);
+      await _timed(
+        () => http.delete(_uri('/logins/current'), headers: _authorization),
+      );
     } catch (_) {
       // A login the server already forgot is already ended.
     }
@@ -109,31 +129,49 @@ class MobileApi {
     String path, {
     Map<String, String>? queryParameters,
   }) async {
-    final response =
-        await http.get(_uri(path, queryParameters), headers: _authorization);
+    final response = await _timed(
+      () => http.get(_uri(path, queryParameters), headers: _authorization),
+    );
     return _read(response);
   }
 
   Future<Map<String, dynamic>> post(String path, {Object? body}) async {
-    final response = await http.post(_uri(path),
-        headers: _jsonHeaders, body: body == null ? null : jsonEncode(body));
+    final response = await _timed(
+      () => http.post(
+        _uri(path),
+        headers: _jsonHeaders,
+        body: body == null ? null : jsonEncode(body),
+      ),
+    );
     return _read(response);
   }
 
   Future<Map<String, dynamic>> put(String path, {Object? body}) async {
-    final response = await http.put(_uri(path),
-        headers: _jsonHeaders, body: body == null ? null : jsonEncode(body));
+    final response = await _timed(
+      () => http.put(
+        _uri(path),
+        headers: _jsonHeaders,
+        body: body == null ? null : jsonEncode(body),
+      ),
+    );
     return _read(response);
   }
 
   Future<Map<String, dynamic>> patch(String path, {Object? body}) async {
-    final response = await http.patch(_uri(path),
-        headers: _jsonHeaders, body: body == null ? null : jsonEncode(body));
+    final response = await _timed(
+      () => http.patch(
+        _uri(path),
+        headers: _jsonHeaders,
+        body: body == null ? null : jsonEncode(body),
+      ),
+    );
     return _read(response);
   }
 
   Future<void> delete(String path) async {
-    final response = await http.delete(_uri(path), headers: _authorization);
+    final response = await _timed(
+      () => http.delete(_uri(path), headers: _authorization),
+    );
     if (response.statusCode == 401) {
       throw const MobileApiException(401, '登录已过期，请重新登录');
     }
@@ -154,7 +192,8 @@ class MobileApi {
       ..fields.addAll(fields)
       ..files.add(await http.MultipartFile.fromPath('file', filePath,
           filename: filename));
-    final response = await http.Response.fromStream(await request.send());
+    final streamed = await request.send().timeout(_timeout);
+    final response = await http.Response.fromStream(streamed).timeout(_timeout);
     return _read(response);
   }
 
@@ -165,7 +204,7 @@ class MobileApi {
     try {
       final request = http.Request('GET', _uri(path))
         ..headers.addAll(_authorization);
-      final streamed = await client.send(request);
+      final streamed = await client.send(request).timeout(_timeout);
       if (streamed.statusCode == 401) {
         throw const MobileApiException(401, '登录已过期，请重新登录');
       }
@@ -184,8 +223,26 @@ class MobileApi {
       } finally {
         await sink.close();
       }
+    } on TimeoutException {
+      throw const MobileApiException(null, '无法连接服务器，请稍后重试');
+    } on SocketException {
+      throw const MobileApiException(null, '无法连接服务器，请稍后重试');
+    } on http.ClientException {
+      throw const MobileApiException(null, '无法连接服务器，请稍后重试');
     } finally {
       client.close();
+    }
+  }
+
+  Future<http.Response> _timed(Future<http.Response> Function() send) async {
+    try {
+      return await send().timeout(_timeout);
+    } on TimeoutException {
+      throw const MobileApiException(null, '无法连接服务器，请稍后重试');
+    } on SocketException {
+      throw const MobileApiException(null, '无法连接服务器，请稍后重试');
+    } on http.ClientException {
+      throw const MobileApiException(null, '无法连接服务器，请稍后重试');
     }
   }
 

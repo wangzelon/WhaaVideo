@@ -2,11 +2,12 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'server_address.dart';
 
-/// The two things the phone keeps between starts: the server address the user
-/// chose and the login token it was issued by.
+/// The things the phone keeps between starts: the server address, the login
+/// token, and the login name shown on the profile tab.
 const appStorage = FlutterSecureStorage();
 
 const loginTokenKey = 'login-token';
+const loginNameKey = 'login-name';
 const serverBaseUrlKey = 'api-base-url';
 
 Future<String> readServerBaseUrl() async {
@@ -26,3 +27,10 @@ Future<void> saveLoginToken(String token) =>
     appStorage.write(key: loginTokenKey, value: token);
 
 Future<void> clearLoginToken() => appStorage.delete(key: loginTokenKey);
+
+Future<String?> readLoginName() => appStorage.read(key: loginNameKey);
+
+Future<void> saveLoginName(String loginName) =>
+    appStorage.write(key: loginNameKey, value: loginName);
+
+Future<void> clearLoginName() => appStorage.delete(key: loginNameKey);

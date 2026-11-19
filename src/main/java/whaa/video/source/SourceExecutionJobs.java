@@ -43,6 +43,7 @@ public class SourceExecutionJobs {
     private final LibraryFileRepository files;
     private final Originals originals;
     private final VideoTranscodingJobs transcoding;
+    private final YtDlpShareVideos ytdlp;
     private final Executor executor;
     private final Set<UUID> active = ConcurrentHashMap.newKeySet();
     private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
@@ -53,11 +54,13 @@ public class SourceExecutionJobs {
             LibraryFileRepository files,
             Originals originals,
             VideoTranscodingJobs transcoding,
+            YtDlpShareVideos ytdlp,
             @Qualifier("sourceExecutionExecutor") Executor executor) {
         this.sources = sources;
         this.files = files;
         this.originals = originals;
         this.transcoding = transcoding;
+        this.ytdlp = ytdlp;
         this.executor = executor;
     }
 
@@ -116,20 +119,14 @@ public class SourceExecutionJobs {
                 if (sources.findById(id).isEmpty()) break;
                 if (source.seen(fetch.address())) continue;
                 try {
-                    HttpResponse<byte[]> response = http.send(
-                            downloadRequest(fetch.downloadUrl()),
-                            HttpResponse.BodyHandlers.ofByteArray());
-                    if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                        missed.add(fetch.address());
-                        continue;
-                    }
-                    String name = fetch.fileName();
+                    IngestedBytes ingested = loadBytes(fetch);
+                    String name = ingested.fileName();
                     if (name.isBlank() || !FileFormats.video(FileFormats.extensionOf(name))) {
                         missed.add(fetch.address());
                         continue;
                     }
                     String key = UUID.randomUUID().toString();
-                    originals.put(key, response.body());
+                    originals.put(key, ingested.bytes());
                     LibraryFile file = files.save(new LibraryFile(name, source.directory(),
                             Instant.now().truncatedTo(ChronoUnit.MICROS), key));
                     sources.findById(id).ifPresent(current -> {
@@ -140,6 +137,10 @@ public class SourceExecutionJobs {
                     imported.incrementAndGet();
                 } catch (Exception itemError) {
                     missed.add(fetch.address());
+                    String detail = itemError.getMessage();
+                    if (detail != null && !detail.isBlank()) {
+                        error[0] = error[0] == null ? detail : error[0] + " " + detail;
+                    }
                     log.warn("Could not ingest source address {}", fetch.address(), itemError);
                 }
             }
@@ -147,11 +148,26 @@ public class SourceExecutionJobs {
             error[0] = ex.getMessage() == null ? "来源执行失败" : ex.getMessage();
         } finally {
             if (!missed.isEmpty()) error[0] = missedError(error[0], missed);
+            if (error[0] != null && error[0].length() > 2000) error[0] = error[0].substring(0, 2000);
             sources.findById(id).ifPresent(current -> {
                 current.finish(Instant.now(), imported.get(), error[0]);
                 sources.save(current);
             });
         }
+    }
+
+    private IngestedBytes loadBytes(VideoFetch fetch) throws Exception {
+        if (fetch.ytdlpPage() != null) {
+            YtDlpShareVideos.DownloadedVideo downloaded = ytdlp.download(fetch.ytdlpPage());
+            return new IngestedBytes(downloaded.fileName(), downloaded.bytes());
+        }
+        HttpResponse<byte[]> response = http.send(
+                downloadRequest(fetch.downloadUrl()),
+                HttpResponse.BodyHandlers.ofByteArray());
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IllegalStateException("下载失败 HTTP " + response.statusCode());
+        }
+        return new IngestedBytes(fetch.fileName(), response.body());
     }
 
     private static String missedError(String existing, List<String> missed) {
@@ -168,13 +184,20 @@ public class SourceExecutionJobs {
                 if (address.isBlank()) continue;
                 URI uri = URI.create(address);
                 if (WeiboStatusVideos.statusId(uri).isPresent()) direct.addAll(weiboFetches(uri));
-                else direct.add(new VideoFetch(address, address, fileName(address)));
+                else if (ytdlp.matches(uri)) direct.add(ytdlpFetch(uri));
+                else direct.add(new VideoFetch(address, address, fileName(address), null));
             }
             return distinctByAddress(direct);
         }
         URI page = URI.create(source.sourceText().trim());
         if (WeiboStatusVideos.statusId(page).isPresent()) return weiboFetches(page);
+        if (ytdlp.matches(page)) return List.of(ytdlpFetch(page));
         return htmlFetches(page);
+    }
+
+    private VideoFetch ytdlpFetch(URI page) {
+        String address = ytdlp.canonicalAddress(page);
+        return new VideoFetch(address, null, "video.mp4", page);
     }
 
     private List<VideoFetch> weiboFetches(URI page) throws Exception {
@@ -197,11 +220,11 @@ public class SourceExecutionJobs {
         String address = WeiboStatusVideos.canonicalAddress(id);
         if (videos.size() == 1) {
             WeiboStatusVideos.ResolvedVideo only = videos.get(0);
-            return List.of(new VideoFetch(address, only.downloadUrl(), only.fileName()));
+            return List.of(new VideoFetch(address, only.downloadUrl(), only.fileName(), null));
         }
         List<VideoFetch> fetches = new ArrayList<>();
         for (WeiboStatusVideos.ResolvedVideo video : videos) {
-            fetches.add(new VideoFetch(address + "#" + video.fileName(), video.downloadUrl(), video.fileName()));
+            fetches.add(new VideoFetch(address + "#" + video.fileName(), video.downloadUrl(), video.fileName(), null));
         }
         return fetches;
     }
@@ -230,7 +253,7 @@ public class SourceExecutionJobs {
         }
         List<VideoFetch> fetches = new ArrayList<>();
         for (String address : found) {
-            fetches.add(new VideoFetch(address, address, fileName(address)));
+            fetches.add(new VideoFetch(address, address, fileName(address), null));
         }
         return fetches;
     }
@@ -270,5 +293,7 @@ public class SourceExecutionJobs {
         return name.length() > 255 ? name.substring(name.length() - 255) : name;
     }
 
-    private record VideoFetch(String address, String downloadUrl, String fileName) {}
+    private record VideoFetch(String address, String downloadUrl, String fileName, URI ytdlpPage) {}
+
+    private record IngestedBytes(String fileName, byte[] bytes) {}
 }

@@ -2,6 +2,7 @@ package whaa.video.file;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -156,18 +157,33 @@ public class FileController {
         if (!file.video() || !file.watchable()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        if (!asset.matches("index\\.m3u8|segment-[0-9]{5,}\\.ts")) {
+        if (!asset.matches("index\\.m3u8|segment-[0-9]{5,}\\.ts|poster\\.jpg")) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         try {
             MediaType contentType = asset.endsWith(".m3u8")
                     ? MediaType.parseMediaType("application/vnd.apple.mpegurl")
-                    : MediaType.parseMediaType("video/mp2t");
+                    : asset.endsWith(".jpg")
+                            ? MediaType.IMAGE_JPEG
+                            : MediaType.parseMediaType("video/mp2t");
+            CacheControl cache = asset.endsWith(".jpg")
+                    ? CacheControl.maxAge(Duration.ofDays(7)).cachePrivate()
+                    : CacheControl.noCache().cachePrivate();
+            byte[] body;
+            if ("poster.jpg".equals(asset)) {
+                // ensurePoster reads an existing object or builds one from the original.
+                body = transcoding.ensurePoster(file);
+                if (body == null) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                }
+            } else {
+                body = originals.get(file.playbackKey() + asset);
+            }
             return ResponseEntity.ok()
                     .contentType(contentType)
-                    .cacheControl(CacheControl.noCache().cachePrivate())
+                    .cacheControl(cache)
                     .header("X-Content-Type-Options", "nosniff")
-                    .body(originals.get(file.playbackKey() + asset));
+                    .body(body);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }

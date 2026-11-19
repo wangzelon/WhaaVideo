@@ -30,6 +30,7 @@ docker compose up -d --build
 | `API_PORT` / `WEB_PORT` | 后端和网页映射到宿主机的端口 | `8080` / `5173` |
 | `MAX_UPLOAD_FILE_SIZE` / `MAX_UPLOAD_REQUEST_SIZE` | 单个文件与单次请求的上传上限 | `5GB` |
 | `FFMPEG_PATH` / `VIDEO_TRANSCODE_TIMEOUT_MINUTES` | 转码用的 ffmpeg 路径和超时 | `ffmpeg` / `1440` |
+| `YTDLP_PATH` | 公开分享页解析用的 yt-dlp 路径（小红书/抖音/快手/B站/爱奇艺/腾讯/优酷） | `yt-dlp` |
 
 上传由 nginx 转给 API：`web/nginx.conf` 里 `client_max_body_size` 固定为 5g，并关掉了请求缓冲（`proxy_request_buffering off`），大文件不会先整段落盘再转发。把 `MAX_UPLOAD_*` 调大于 5g 时，要同步改这个值再重建 web 镜像。
 

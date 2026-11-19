@@ -297,7 +297,7 @@ void load();
       </label>
       <label class="field-inline">
         <input v-model="form.page" type="checkbox" />
-        <span>页面来源（提取页内视频链接；微博分享页走公开状态接口）</span>
+        <span>页面来源（页内链接；微博/小红书/抖音/快手/B站/爱奇艺/腾讯/优酷公开分享页）</span>
       </label>
       <label class="field">
         <span>{{ form.page ? "页面地址" : "视频直链（每行一个）" }}</span>
