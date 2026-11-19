@@ -1,27 +1,10 @@
 # Docker 部署
 
+日常「改完代码如何重建 / 重启」以仓库根目录 [`README.md`](../README.md) 为准。本文补充环境变量与改 `.env` 的注意点。
+
 `docker-compose.yml` 里不写死任何口令和账号名：数据库、对象存储、首次创建的管理员、ONLYOFFICE 的签名密钥都从 `.env` 读。仓库里只有模板 `.env.example`，真正的 `.env` 被 `.gitignore` 忽略。
 
-## 首次启动
-
-```sh
-cp .env.example .env
-# 改掉里面的口令，可以这样生成随机值：
-#   openssl rand -hex 32
-docker compose up -d --build
-```
-
 带 `Set ... in .env` 提示的字段是必填项，忘了填 `docker compose config` 就会直接报错，不会带着空口令把容器拉起来。
-
-## 远程调试 API
-
-开发时可用 `docker-compose.debug.yml` 给 **api** 容器打开 JDWP（不是新服务，只是多映射调试口）：
-
-```sh
-docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d api
-```
-
-IDE 用 Remote JVM Debug / Attach 连 `localhost:5005`（可用 `.env` 里的 `DEBUG_PORT` 改宿主机端口）。`suspend=n`，进程会先启动，连上调试器再下断点即可。用完后去掉 debug 文件再 `up`，不要把调试口暴露到公网。
 
 ## 变量
 
@@ -40,7 +23,8 @@ IDE 用 Remote JVM Debug / Attach 连 `localhost:5005`（可用 `.env` 里的 `D
 | `API_PORT` / `WEB_PORT` | 后端和网页映射到宿主机的端口 | `8080` / `5173` |
 | `MAX_UPLOAD_FILE_SIZE` / `MAX_UPLOAD_REQUEST_SIZE` | 单个文件与单次请求的上传上限 | `5GB` |
 | `FFMPEG_PATH` / `VIDEO_TRANSCODE_TIMEOUT_MINUTES` | 转码用的 ffmpeg 路径和超时 | `ffmpeg` / `1440` |
-| `YTDLP_PATH` | 公开分享页解析用的 yt-dlp 路径（小红书/抖音/快手/B站/爱奇艺/腾讯/优酷） | `yt-dlp` |
+| `YTDLP_PATH` | 公开分享页解析用的 yt-dlp 路径（镜像内为 `yt-dlp_linux` 独立包；域名见库表 `share_host`） | `yt-dlp` |
+| `DEBUG_PORT` | 仅配合 `docker-compose.debug.yml`：宿主机 JDWP 端口 | `5005` |
 
 上传由 nginx 转给 API：`web/nginx.conf` 里 `client_max_body_size` 固定为 5g，并关掉了请求缓冲（`proxy_request_buffering off`），大文件不会先整段落盘再转发。把 `MAX_UPLOAD_*` 调大于 5g 时，要同步改这个值再重建 web 镜像。
 
