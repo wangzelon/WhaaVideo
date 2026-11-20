@@ -23,7 +23,7 @@
 | `API_PORT` / `WEB_PORT` | 后端和网页映射到宿主机的端口 | `8080` / `5173` |
 | `MAX_UPLOAD_FILE_SIZE` / `MAX_UPLOAD_REQUEST_SIZE` | 单个文件与单次请求的上传上限 | `5GB` |
 | `FFMPEG_PATH` / `VIDEO_TRANSCODE_TIMEOUT_MINUTES` | 转码用的 ffmpeg 路径和超时 | `ffmpeg` / `1440` |
-| `YTDLP_PATH` | 公开分享页解析用的 yt-dlp 路径（镜像内为 `yt-dlp_linux` 独立包；域名见库表 `share_host`） | `yt-dlp` |
+| `YTDLP_PATH` | 来源解析用的 yt-dlp 路径（镜像内为 `yt-dlp_linux` 独立包；列表每次最多 100 条） | `yt-dlp` |
 | `DEBUG_PORT` | 仅配合 `docker-compose.debug.yml`：宿主机 JDWP 端口 | `5005` |
 
 上传由 nginx 转给 API：`web/nginx.conf` 里 `client_max_body_size` 固定为 5g，并关掉了请求缓冲（`proxy_request_buffering off`），大文件不会先整段落盘再转发。把 `MAX_UPLOAD_*` 调大于 5g 时，要同步改这个值再重建 web 镜像。

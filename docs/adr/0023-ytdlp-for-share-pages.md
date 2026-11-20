@@ -1,6 +1,6 @@
 # 公开分享页用 yt-dlp 解析
 
-公开分享页通过服务器上的 yt-dlp 解析并下载成文件再入库。各站接口经常变，自写解析跟不动；yt-dlp 与现有 ffmpeg 一样是本机外部工具。哪些主机走 yt-dlp 见 `0024-share-hosts-in-database.md`。不进入登录墙、付费墙或 DRM；这类地址执行失败并记下原因。
+来源地址通过服务器上的 yt-dlp 解析并下载成文件再入库。各站接口经常变，自写解析跟不动；yt-dlp 与现有 ffmpeg 一样是本机外部工具。路由与列表上限见 `0025-all-sources-via-ytdlp-playlists.md`。不进入登录墙、付费墙或 DRM；这类地址执行失败并记下原因。
 
 ## Considered Options
 

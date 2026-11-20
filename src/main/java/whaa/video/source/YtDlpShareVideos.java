@@ -8,8 +8,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
@@ -17,11 +19,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Downloads public share-page videos through the system {@code yt-dlp} binary. Host matching
- * comes from {@link ShareHostCatalog}. Login walls, paywalls and DRM are out of scope.
+ * Resolves and downloads videos through the system {@code yt-dlp} binary. Single videos and
+ * playlists both go through {@link #expand}; each entry is then downloaded with
+ * {@code --no-playlist}. Login walls, paywalls and DRM are out of scope.
  */
 @Component
 public class YtDlpShareVideos {
+
+    public static final int MAX_PLAYLIST_ITEMS = 100;
 
     private final String ytdlp;
 
@@ -36,6 +41,40 @@ public class YtDlpShareVideos {
         while (path.length() > 1 && path.endsWith("/")) path = path.substring(0, path.length() - 1);
         String query = keptQuery(page);
         return scheme + "://" + host + path + (query.isEmpty() ? "" : "?" + query);
+    }
+
+    /**
+     * Lists videos for a page or playlist URL via {@code --flat-playlist}. At most
+     * {@link #MAX_PLAYLIST_ITEMS} entries are returned; truncation is recorded on the result.
+     */
+    public ExpandResult expand(URI page) throws Exception {
+        Path work = Files.createTempDirectory("whaa-ytdlp-expand-");
+        try {
+            Path logFile = work.resolve("ytdlp-expand.log");
+            // Print one stable URL per line. Prefer webpage_url; fall back to original url / id.
+            List<String> command = List.of(
+                    ytdlp,
+                    "--flat-playlist",
+                    "--yes-playlist",
+                    "--no-warnings",
+                    "--skip-download",
+                    "--print",
+                    "%(webpage_url,url,original_url,id)s",
+                    page.toString());
+            int code = run(command, work, logFile, Duration.ofMinutes(5));
+            String log = Files.exists(logFile) ? Files.readString(logFile, StandardCharsets.UTF_8) : "";
+            if (code != 0) throw new IOException(friendlyError(log, page));
+            List<PlaylistEntry> parsed = parseExpandLines(log, canonicalAddress(page));
+            if (parsed.isEmpty()) {
+                throw new IOException("yt-dlp 没有从这个地址解析出视频：" + canonicalAddress(page));
+            }
+            boolean truncated = parsed.size() > MAX_PLAYLIST_ITEMS;
+            List<PlaylistEntry> limited =
+                    truncated ? List.copyOf(parsed.subList(0, MAX_PLAYLIST_ITEMS)) : List.copyOf(parsed);
+            return new ExpandResult(limited, truncated, parsed.size());
+        } finally {
+            deleteTree(work);
+        }
     }
 
     public DownloadedVideo download(URI page) throws Exception {
@@ -93,6 +132,40 @@ public class YtDlpShareVideos {
         String detail = summarize(log);
         if (detail.isBlank()) return "yt-dlp 下载失败：" + address;
         return "yt-dlp 下载失败：" + address + "（" + detail + "）";
+    }
+
+    static List<PlaylistEntry> parseExpandLines(String log, String fallbackAddress) {
+        Set<String> seen = new LinkedHashSet<>();
+        List<PlaylistEntry> entries = new ArrayList<>();
+        for (String raw : log.split("\\R")) {
+            String line = raw.trim();
+            if (line.isBlank()) continue;
+            if (line.startsWith("ERROR") || line.startsWith("WARNING")) continue;
+            String address = normalizeEntryAddress(line, fallbackAddress);
+            if (address == null || !seen.add(address)) continue;
+            try {
+                entries.add(new PlaylistEntry(address, URI.create(address)));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return entries;
+    }
+
+    private static String normalizeEntryAddress(String line, String fallback) {
+        if (line.startsWith("http://") || line.startsWith("https://")) {
+            try {
+                URI uri = URI.create(line);
+                if (uri.getHost() == null) return null;
+                return line;
+            } catch (IllegalArgumentException ex) {
+                return null;
+            }
+        }
+        // Bare id from some extractors: keep a stable synthetic address tied to the source page.
+        if (line.matches("[A-Za-z0-9_-]{6,}")) {
+            return fallback + "#ytid=" + line;
+        }
+        return null;
     }
 
     private int run(List<String> command, Path workDir, Path logFile, Duration timeout)
@@ -168,7 +241,9 @@ public class YtDlpShareVideos {
                     || lower.equals("note_id")
                     || lower.equals("feed_id")
                     || lower.equals("share_id")
-                    || lower.equals("photoid")) {
+                    || lower.equals("photoid")
+                    || lower.equals("list")
+                    || lower.equals("index")) {
                 kept.add(part);
             }
         }
@@ -217,6 +292,10 @@ public class YtDlpShareVideos {
         } catch (IOException ignored) {
         }
     }
+
+    public record PlaylistEntry(String address, URI page) {}
+
+    public record ExpandResult(List<PlaylistEntry> entries, boolean truncated, int totalFound) {}
 
     public record DownloadedVideo(String fileName, byte[] bytes) {}
 }

@@ -54,8 +54,7 @@ docker compose logs -f api
 docker compose logs -f web
 ```
 
-API 正常时日志里会出现 `Started WhaaVideoApplication`。  
-分享域名种子写入时会有：`Seeded N default share hosts`（仅 `share_host` 表为空时）。
+API 正常时日志里会出现 `Started WhaaVideoApplication`。
 
 ---
 
@@ -75,12 +74,12 @@ docker compose up -d --build
 
 ## 改代码后，数据库会怎样
 
-- 使用 `spring.jpa.hibernate.ddl-auto=update`：**新实体会在 API 启动时自动建表 / 改列**（例如 `share_host`），一般不用手写 SQL。
-- **分享域名种子**：`BootstrapShareHosts` 仅在 `share_host` **为空**时写入默认域名；表里已有数据不会覆盖你的增删改。
-- 种子与表是否生效，可进库确认：
+- 使用 `spring.jpa.hibernate.ddl-auto=update`：**新实体会在 API 启动时自动建表 / 改列**，一般不用手写 SQL。
+- 来源一律走 yt-dlp；播放列表 / 频道单次最多入库 **100** 条。
+- 若库里还留着旧的 `share_host` 表，可手工删除（应用不再使用）：
 
 ```powershell
-docker compose exec postgres psql -U whaa -d whaavideo -c "\dt share_host" -c "SELECT COUNT(*) FROM share_host;"
+docker compose exec postgres psql -U whaa -d whaavideo -c "DROP TABLE IF EXISTS share_host;"
 ```
 
 用户 / 库名以你的 `.env` 为准（示例默认 `whaa` / `whaavideo`）。
@@ -107,7 +106,7 @@ docker compose exec postgres psql -U whaa -d whaavideo -c "\dt share_host" -c "S
 API 镜像（根目录 `Dockerfile`）内置：
 
 - **ffmpeg**：视频转码
-- **yt-dlp**：公开分享页下载（安装的是自带运行时的 `yt-dlp_linux`，不依赖系统 Python 版本）
+- **yt-dlp**：来源解析与下载（`yt-dlp_linux` 独立包，不依赖系统 Python；支持单视频与列表嗅探）
 
 验证：
 
@@ -117,8 +116,6 @@ docker compose exec api ffmpeg -version
 ```
 
 路径可用 `.env` 的 `YTDLP_PATH` / `FFMPEG_PATH` 覆盖（一般保持默认即可）。
-
-分享页走哪些域名：库表 `share_host`，在网页「数据来源 → 分享页域名」维护。
 
 ---
 
