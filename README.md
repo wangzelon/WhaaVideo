@@ -106,7 +106,7 @@ docker compose exec postgres psql -U whaa -d whaavideo -c "DROP TABLE IF EXISTS 
 API 镜像（根目录 `Dockerfile`）内置：
 
 - **ffmpeg**：视频转码
-- **yt-dlp**：来源解析与下载（`yt-dlp_linux` 独立包，不依赖系统 Python；支持单视频与列表嗅探）
+- **yt-dlp**：来源解析与下载（`yt-dlp_linux` 独立包；支持单视频、列表嗅探；可选 Cookie）
 
 验证：
 
@@ -115,7 +115,8 @@ docker compose exec api yt-dlp --version
 docker compose exec api ffmpeg -version
 ```
 
-路径可用 `.env` 的 `YTDLP_PATH` / `FFMPEG_PATH` 覆盖（一般保持默认即可）。
+路径可用 `.env` 的 `YTDLP_PATH` / `FFMPEG_PATH` / `YTDLP_COOKIES_PATH` 覆盖。  
+需要登录的分享页：在网页「数据来源 → yt-dlp Cookie」上传 Netscape `cookies.txt`（Docker 卷 `api-data` 持久化）。
 
 ---
 

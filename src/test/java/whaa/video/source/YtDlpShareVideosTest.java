@@ -5,16 +5,29 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class YtDlpShareVideosTest {
 
-    private final YtDlpShareVideos videos = new YtDlpShareVideos("yt-dlp");
+    @TempDir
+    Path temp;
+
+    private YtDlpCookies cookies;
+    private YtDlpShareVideos videos;
+
+    @BeforeEach
+    void setUp() {
+        cookies = new YtDlpCookies(temp.resolve("missing-cookies.txt").toString());
+        videos = new YtDlpShareVideos("yt-dlp", cookies);
+    }
 
     @Test
     @DisplayName("规范化分享地址时去掉无关查询参数，保留列表参数")
@@ -31,8 +44,10 @@ class YtDlpShareVideosTest {
     @DisplayName("把登录付费 DRM 失败映射成中文说明")
     void mapsRestrictedFailuresToChinese() {
         URI page = URI.create("https://www.iqiyi.com/v_abc.html");
-        assertThat(YtDlpShareVideos.friendlyError("ERROR: Login required", page))
-                .contains("登录墙");
+        assertThat(YtDlpShareVideos.friendlyError("ERROR: Login required", page, false))
+                .contains("上传 Cookie");
+        assertThat(YtDlpShareVideos.friendlyError("ERROR: Login required", page, true))
+                .contains("重新上传");
         assertThat(YtDlpShareVideos.friendlyError("premium members only", page))
                 .contains("付费墙");
         assertThat(YtDlpShareVideos.friendlyError("DRM protected stream", page))
@@ -55,7 +70,7 @@ class YtDlpShareVideosTest {
     @DisplayName("假 yt-dlp expand 单视频返回一条")
     void expandSingleVideoThroughFakeBinary() throws Exception {
         Path launcher = FakeYtDlpLaunchers.install();
-        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString());
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies);
 
         YtDlpShareVideos.ExpandResult result = client.expand(FakeYtDlpLaunchers.sampleSharePage());
 
@@ -65,10 +80,29 @@ class YtDlpShareVideosTest {
     }
 
     @Test
+    @DisplayName("有 Cookie 文件时假 yt-dlp 仍能下载")
+    void downloadPassesCookiesFlagWhenConfigured() throws Exception {
+        Path cookieFile = temp.resolve("cookies.txt");
+        Files.writeString(
+                cookieFile,
+                "# Netscape HTTP Cookie File\n"
+                        + ".example.com\tTRUE\t/\tFALSE\t0\tsession\tvalue\n",
+                StandardCharsets.UTF_8);
+        YtDlpCookies configured = new YtDlpCookies(cookieFile.toString());
+        Path launcher = FakeYtDlpLaunchers.install();
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), configured);
+
+        YtDlpShareVideos.DownloadedVideo downloaded = client.download(FakeYtDlpLaunchers.sampleSharePage());
+
+        assertThat(configured.present()).isTrue();
+        assertThat(downloaded.fileName()).isEqualTo("Fake Share Title.mp4");
+    }
+
+    @Test
     @DisplayName("假 yt-dlp expand 播放列表返回多条")
     void expandPlaylistThroughFakeBinary() throws Exception {
         Path launcher = FakeYtDlpLaunchers.install();
-        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString());
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies);
 
         YtDlpShareVideos.ExpandResult result =
                 client.expand(URI.create("https://www.youtube.com/playlist?list=PLfake"));
@@ -81,7 +115,7 @@ class YtDlpShareVideosTest {
     @DisplayName("假 yt-dlp expand 超过上限会截断")
     void expandTruncatesLargePlaylist() throws Exception {
         Path launcher = FakeYtDlpLaunchers.install();
-        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString());
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies);
 
         YtDlpShareVideos.ExpandResult result =
                 client.expand(URI.create("https://www.youtube.com/playlist?list=many-items"));
@@ -95,7 +129,7 @@ class YtDlpShareVideosTest {
     @DisplayName("假 yt-dlp 能写出视频字节并带上标题文件名")
     void downloadsThroughFakeBinary() throws Exception {
         Path launcher = FakeYtDlpLaunchers.install();
-        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString());
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies);
 
         YtDlpShareVideos.DownloadedVideo downloaded = client.download(FakeYtDlpLaunchers.sampleSharePage());
 
@@ -107,7 +141,7 @@ class YtDlpShareVideosTest {
     @Test
     @DisplayName("假 yt-dlp 不存在时给出失败信息")
     void missingBinaryFailsClearly() {
-        YtDlpShareVideos client = new YtDlpShareVideos("yt-dlp-does-not-exist-whaa");
+        YtDlpShareVideos client = new YtDlpShareVideos("yt-dlp-does-not-exist-whaa", cookies);
         assertThatThrownBy(() -> client.download(FakeYtDlpLaunchers.sampleSharePage()))
                 .isInstanceOf(Exception.class);
     }

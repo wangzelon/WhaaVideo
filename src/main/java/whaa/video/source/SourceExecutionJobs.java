@@ -114,6 +114,8 @@ public class SourceExecutionJobs {
                     String name = downloaded.fileName();
                     if (name.isBlank() || !FileFormats.video(FileFormats.extensionOf(name))) {
                         missed.add(fetch.address());
+                        String detail = "下载结果不是可入库的视频文件：" + (name.isBlank() ? "(空文件名)" : name);
+                        error[0] = error[0] == null ? detail : error[0] + " " + detail;
                         continue;
                     }
                     String key = UUID.randomUUID().toString();

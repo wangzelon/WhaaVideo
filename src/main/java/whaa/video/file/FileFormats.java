@@ -40,7 +40,26 @@ public final class FileFormats {
 
     public static boolean video(String extension) {
         return switch (extension) {
-            case "mp4", "mkv", "avi", "mov", "webm", "m4v", "flv" -> true;
+            case "mp4",
+                    "m4v",
+                    "mov",
+                    "mkv",
+                    "webm",
+                    "avi",
+                    "flv",
+                    "f4v",
+                    "wmv",
+                    "asf",
+                    "mpg",
+                    "mpeg",
+                    "vob",
+                    "3gp",
+                    "3g2",
+                    "ogv",
+                    "rm",
+                    "rmvb",
+                    "ts",
+                    "m2ts" -> true;
             default -> false;
         };
     }

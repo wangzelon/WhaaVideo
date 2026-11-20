@@ -86,9 +86,12 @@ services:
       WHAA_PREVIEW_SOURCE_BASE_URL: http://api:8080
       WHAA_FFMPEG_PATH: ${FFMPEG_PATH:-ffmpeg}
       WHAA_YTDLP_PATH: ${YTDLP_PATH:-yt-dlp}
+      WHAA_YTDLP_COOKIES_PATH: ${YTDLP_COOKIES_PATH:-/app/data/ytdlp-cookies.txt}
       WHAA_VIDEO_TRANSCODE_TIMEOUT_MINUTES: ${VIDEO_TRANSCODE_TIMEOUT_MINUTES:-1440}
       SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE: ${MAX_UPLOAD_FILE_SIZE:-5GB}
       SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE: ${MAX_UPLOAD_REQUEST_SIZE:-5GB}
+    volumes:
+      - api-data:/app/data
     ports:
       - "${API_PORT:-8080}:8080"
     depends_on:
@@ -112,6 +115,7 @@ services:
 volumes:
   postgres:
   minio:
+  api-data:
 
 networks:
   default: {}

@@ -17,8 +17,16 @@ interface SourceForm {
   directoryName: string;
 }
 
+interface CookiesStatus {
+  present: boolean;
+  sizeBytes: number;
+  updatedAt: string;
+}
+
 const sources = ref<SourceItem[]>([]);
+const cookies = ref<CookiesStatus>({ present: false, sizeBytes: 0, updatedAt: "" });
 const loading = ref(false);
+const cookiesBusy = ref(false);
 const busy = ref(false);
 const error = ref("");
 
@@ -29,6 +37,8 @@ const form = ref<SourceForm>(blankForm());
 const pickerOpen = ref(false);
 const resultTarget = ref<SourceItem | null>(null);
 const deleteTarget = ref<SourceItem | null>(null);
+const clearCookiesOpen = ref(false);
+const cookiesFileInput = ref<HTMLInputElement | null>(null);
 
 let timer: number | undefined;
 
@@ -59,6 +69,56 @@ async function load(): Promise<void> {
   } finally {
     loading.value = false;
   }
+}
+
+async function loadCookies(): Promise<void> {
+  try {
+    cookies.value = await api.get<CookiesStatus>("/ytdlp-cookies");
+  } catch (caught) {
+    error.value = messageOf(caught, "Cookie 状态没有加载");
+  }
+}
+
+async function onCookiesPicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  cookiesBusy.value = true;
+  error.value = "";
+  try {
+    cookies.value = await api.upload<CookiesStatus>("/ytdlp-cookies", file);
+    emit("notice", "Cookie 文件已上传，仅用于 yt-dlp");
+  } catch (caught) {
+    error.value =
+      caught instanceof ApiError && caught.status === 400
+        ? "Cookie 文件格式不对，请上传 Netscape cookies.txt"
+        : messageOf(caught, "Cookie 没有上传");
+  } finally {
+    cookiesBusy.value = false;
+  }
+}
+
+async function clearCookies(): Promise<void> {
+  cookiesBusy.value = true;
+  error.value = "";
+  try {
+    await api.delete("/ytdlp-cookies");
+    clearCookiesOpen.value = false;
+    emit("notice", "Cookie 文件已清除");
+    await loadCookies();
+  } catch (caught) {
+    error.value = messageOf(caught, "Cookie 没有清除");
+    clearCookiesOpen.value = false;
+  } finally {
+    cookiesBusy.value = false;
+  }
+}
+
+function cookiesLabel(): string {
+  if (!cookies.value.present) return "未上传";
+  const when = cookies.value.updatedAt ? formatTime(cookies.value.updatedAt) : "—";
+  return `已上传（${cookies.value.sizeBytes} 字节，${when}）`;
 }
 
 function schedule(): void {
@@ -200,6 +260,7 @@ onBeforeUnmount(() => {
 });
 
 void load();
+void loadCookies();
 </script>
 
 <template>
@@ -285,6 +346,47 @@ void load();
     </div>
   </section>
 
+  <section class="panel">
+    <header class="panel-head">
+      <h2>yt-dlp Cookie</h2>
+      <button class="btn" type="button" :disabled="cookiesBusy" @click="loadCookies">刷新</button>
+    </header>
+    <div class="panel-body stack">
+      <p class="muted small">
+        上传 Netscape 格式的 cookies.txt，供需要登录的公开分享页使用（如部分小红书链接）。Cookie
+        等同登录态，有封号风险；过期后请重新导出上传。付费墙与 DRM 仍不支持。
+      </p>
+      <p>
+        <strong>状态：</strong>{{ cookiesLabel() }}
+      </p>
+      <div class="row">
+        <input
+          ref="cookiesFileInput"
+          type="file"
+          accept=".txt,text/plain"
+          hidden
+          @change="onCookiesPicked"
+        />
+        <button
+          class="btn btn-primary"
+          type="button"
+          :disabled="cookiesBusy"
+          @click="cookiesFileInput?.click()"
+        >
+          上传 cookies.txt
+        </button>
+        <button
+          class="btn btn-quiet danger"
+          type="button"
+          :disabled="cookiesBusy || !cookies.present"
+          @click="clearCookiesOpen = true"
+        >
+          清除
+        </button>
+      </div>
+    </div>
+  </section>
+
   <AppModal
     :open="editorOpen"
     :title="editing ? `修改来源“${editing.name}”` : '新建来源'"
@@ -367,5 +469,14 @@ void load();
     confirm-label="删除"
     @cancel="deleteTarget = null"
     @confirm="remove"
+  />
+
+  <ConfirmDialog
+    :open="clearCookiesOpen"
+    title="清除 yt-dlp Cookie？"
+    message="清除后需要登录的分享页将再次失败，直到重新上传。"
+    confirm-label="清除"
+    @cancel="clearCookiesOpen = false"
+    @confirm="clearCookies"
   />
 </template>

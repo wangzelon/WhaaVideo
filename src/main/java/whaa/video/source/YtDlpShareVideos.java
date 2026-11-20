@@ -21,7 +21,8 @@ import org.springframework.stereotype.Component;
 /**
  * Resolves and downloads videos through the system {@code yt-dlp} binary. Single videos and
  * playlists both go through {@link #expand}; each entry is then downloaded with
- * {@code --no-playlist}. Login walls, paywalls and DRM are out of scope.
+ * {@code --no-playlist}. Optional Netscape cookies from {@link YtDlpCookies} cover login walls.
+ * Paywalls and DRM remain out of scope.
  */
 @Component
 public class YtDlpShareVideos {
@@ -29,9 +30,12 @@ public class YtDlpShareVideos {
     public static final int MAX_PLAYLIST_ITEMS = 100;
 
     private final String ytdlp;
+    private final YtDlpCookies cookies;
 
-    public YtDlpShareVideos(@Value("${whaa.video.ytdlp-path:yt-dlp}") String ytdlp) {
+    public YtDlpShareVideos(
+            @Value("${whaa.video.ytdlp-path:yt-dlp}") String ytdlp, YtDlpCookies cookies) {
         this.ytdlp = ytdlp;
+        this.cookies = cookies;
     }
 
     public String canonicalAddress(URI page) {
@@ -51,19 +55,19 @@ public class YtDlpShareVideos {
         Path work = Files.createTempDirectory("whaa-ytdlp-expand-");
         try {
             Path logFile = work.resolve("ytdlp-expand.log");
-            // Print one stable URL per line. Prefer webpage_url; fall back to original url / id.
-            List<String> command = List.of(
-                    ytdlp,
-                    "--flat-playlist",
-                    "--yes-playlist",
-                    "--no-warnings",
-                    "--skip-download",
-                    "--print",
-                    "%(webpage_url,url,original_url,id)s",
-                    page.toString());
+            List<String> command = new ArrayList<>();
+            command.add(ytdlp);
+            command.add("--flat-playlist");
+            command.add("--yes-playlist");
+            command.add("--no-warnings");
+            command.add("--skip-download");
+            appendCookies(command);
+            command.add("--print");
+            command.add("%(webpage_url,url,original_url,id)s");
+            command.add(page.toString());
             int code = run(command, work, logFile, Duration.ofMinutes(5));
             String log = Files.exists(logFile) ? Files.readString(logFile, StandardCharsets.UTF_8) : "";
-            if (code != 0) throw new IOException(friendlyError(log, page));
+            if (code != 0) throw new IOException(friendlyError(log, page, cookies.present()));
             List<PlaylistEntry> parsed = parseExpandLines(log, canonicalAddress(page));
             if (parsed.isEmpty()) {
                 throw new IOException("yt-dlp 没有从这个地址解析出视频：" + canonicalAddress(page));
@@ -82,27 +86,31 @@ public class YtDlpShareVideos {
         try {
             Path outputTemplate = work.resolve("media.%(ext)s");
             Path logFile = work.resolve("ytdlp.log");
-            List<String> command = List.of(
-                    ytdlp,
-                    "--no-playlist",
-                    "--no-warnings",
-                    "--newline",
-                    "-f",
-                    "bv*+ba/b/best",
-                    "--merge-output-format",
-                    "mp4",
-                    "-o",
-                    outputTemplate.toString(),
-                    "--print",
-                    "after_move:%(title)s",
-                    "--print",
-                    "after_move:%(filepath)s",
-                    page.toString());
+            List<String> command = new ArrayList<>();
+            command.add(ytdlp);
+            command.add("--no-playlist");
+            command.add("--no-warnings");
+            command.add("--newline");
+            appendCookies(command);
+            command.add("-f");
+            command.add("bv*+ba/b/best");
+            command.add("--merge-output-format");
+            command.add("mp4");
+            // Xiaohongshu etc. often yield fMP4 (.m4s); remux so ingest accepts a real video container.
+            command.add("--remux-video");
+            command.add("mp4");
+            command.add("-o");
+            command.add(outputTemplate.toString());
+            command.add("--print");
+            command.add("after_move:%(title)s");
+            command.add("--print");
+            command.add("after_move:%(filepath)s");
+            command.add(page.toString());
             int code = run(command, work, logFile, Duration.ofMinutes(15));
             String log = Files.exists(logFile) ? Files.readString(logFile, StandardCharsets.UTF_8) : "";
-            if (code != 0) throw new IOException(friendlyError(log, page));
+            if (code != 0) throw new IOException(friendlyError(log, page, cookies.present()));
             Path media = findMedia(work);
-            if (media == null) throw new IOException(friendlyError(log, page));
+            if (media == null) throw new IOException(friendlyError(log, page, cookies.present()));
             String title = titleFromLog(log, media);
             byte[] bytes = Files.readAllBytes(media);
             if (bytes.length == 0) throw new IOException("yt-dlp 下载结果为空：" + canonicalAddress(page));
@@ -114,11 +122,24 @@ public class YtDlpShareVideos {
         }
     }
 
+    private void appendCookies(List<String> command) {
+        if (!cookies.present()) return;
+        command.add("--cookies");
+        command.add(cookies.file().toString());
+    }
+
     static String friendlyError(String log, URI page) {
+        return friendlyError(log, page, false);
+    }
+
+    static String friendlyError(String log, URI page, boolean cookiesConfigured) {
         String lower = log == null ? "" : log.toLowerCase(Locale.ROOT);
         String address = page == null ? "" : page.toString();
         if (containsAny(lower, "login", "sign in", "cookie", "cookies", "认证", "登录")) {
-            return "需要登录后才能取这个视频，来源不进入登录墙：" + address;
+            if (cookiesConfigured) {
+                return "登录态 Cookie 无效或已过期，请重新上传：" + address;
+            }
+            return "需要登录后才能取这个视频，请在数据来源上传 Cookie 文件：" + address;
         }
         if (containsAny(lower, "premium", "vip", "member only", "paid", "付费", "会员")) {
             return "这是付费或会员内容，来源不进入付费墙：" + address;
@@ -161,7 +182,6 @@ public class YtDlpShareVideos {
                 return null;
             }
         }
-        // Bare id from some extractors: keep a stable synthetic address tied to the source page.
         if (line.matches("[A-Za-z0-9_-]{6,}")) {
             return fallback + "#ytid=" + line;
         }

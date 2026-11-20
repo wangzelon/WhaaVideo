@@ -25,8 +25,9 @@ public final class FakeYtDlpMain {
             String arg = args[i];
             if ("--flat-playlist".equals(arg) || "--skip-download".equals(arg)) {
                 expand = true;
-            } else if ("-o".equals(arg) && i + 1 < args.length) {
-                out = args[++i];
+            } else if (("-o".equals(arg) || "--cookies".equals(arg)) && i + 1 < args.length) {
+                if ("-o".equals(arg)) out = args[++i];
+                else i++; // skip cookies path
             } else if (!arg.startsWith("-") && (arg.startsWith("http://") || arg.startsWith("https://"))) {
                 url = arg;
             }
