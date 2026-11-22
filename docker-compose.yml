@@ -21,8 +21,12 @@ services:
       timeout: 5s
       retries: 12
 
+  # MinIO 官方镜像已从 Docker Hub / Quay 下架（拉取会报 pull access denied），
+  # 改用兼容的社区分支 SILO：同样是 MinIO 内核，保留 server 命令、MINIO_* 环境变量、
+  # mc 工具和磁盘格式，因此下面的命令、健康检查和数据卷都不用改。
+  # 拉不动 Docker Hub 时，可在 .env 里用 MINIO_IMAGE 指定镜像源前缀。
   minio:
-    image: minio/minio:latest
+    image: ${MINIO_IMAGE:-pgsty/silo:latest}
     pull_policy: if_not_present
     command: server /data --console-address ":9001"
     environment:
@@ -40,7 +44,7 @@ services:
       retries: 12
 
   minio-init:
-    image: minio/minio:latest
+    image: ${MINIO_IMAGE:-pgsty/silo:latest}
     pull_policy: if_not_present
     depends_on:
       minio:

@@ -13,6 +13,7 @@
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | 数据库账号、口令和库名（口令必填） | `whaa` / 必填 / `whaavideo` |
 | `POSTGRES_PORT` | 数据库映射到宿主机的端口 | `5432` |
 | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | MinIO 的根账号，同时也是 API 访问对象存储的 access key / secret key（口令必填） | `whaa` / 必填 |
+| `MINIO_IMAGE` | 对象存储镜像。MinIO 官方镜像已下架，默认用兼容分支 `pgsty/silo`；Docker Hub 拉不动时改成可用的镜像源前缀 | `pgsty/silo:latest` |
 | `STORAGE_BUCKET` | 存放文件字节的桶 | `whaavideo` |
 | `MINIO_PORT` / `MINIO_CONSOLE_PORT` | MinIO 的 S3 端口和控制台端口 | `19000` / `19001` |
 | `STORAGE_REGION` | 对象存储区域 | `us-east-1` |
