@@ -6,7 +6,7 @@ name: whaavideo
 services:
   postgres:
     image: postgres:16
-    pull_policy: if_not_present
+    pull_policy: missing
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-whaa}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -27,7 +27,7 @@ services:
   # 拉不动 Docker Hub 时，可在 .env 里用 MINIO_IMAGE 指定镜像源前缀。
   minio:
     image: ${MINIO_IMAGE:-pgsty/silo:latest}
-    pull_policy: if_not_present
+    pull_policy: missing
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-whaa}
@@ -45,7 +45,7 @@ services:
 
   minio-init:
     image: ${MINIO_IMAGE:-pgsty/silo:latest}
-    pull_policy: if_not_present
+    pull_policy: missing
     depends_on:
       minio:
         condition: service_healthy
@@ -61,7 +61,7 @@ services:
 
   onlyoffice:
     image: onlyoffice/documentserver:latest
-    pull_policy: if_not_present
+    pull_policy: missing
     environment:
       JWT_ENABLED: "true"
       JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:?Set ONLYOFFICE_JWT_SECRET in .env}
