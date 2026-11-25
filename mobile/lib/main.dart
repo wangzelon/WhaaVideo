@@ -229,6 +229,7 @@ class _AppShellState extends State<AppShell> {
     if (picked == null) return;
 
     setState(() => _uploading = true);
+    _notice('“${picked.name}”正在后台上传，可切换到其他应用');
     try {
       await api.upload(
         '/files',

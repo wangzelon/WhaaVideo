@@ -1,21 +1,63 @@
+# syntax=docker/dockerfile:1.7
+# ==========================================
+# 阶段一：Maven 构建
+# ==========================================
 FROM maven:3.9.9-eclipse-temurin-17 AS build
 WORKDIR /src
-COPY pom.xml .
-COPY src ./src
-RUN mvn -q -Dmaven.test.skip=true package
 
+# 1. 先只拷贝 pom.xml，让依赖层与源码解耦
+COPY pom.xml .
+
+# 2. 配置阿里云 Maven 镜像
+RUN mkdir -p /root/.m2 && \
+    cat > /root/.m2/settings.xml <<'EOF'
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+  <mirrors>
+    <mirror>
+      <id>aliyun-public</id>
+      <mirrorOf>central</mirrorOf>
+      <name>Aliyun Public</name>
+      <url>https://maven.aliyun.com/repository/public</url>
+    </mirror>
+  </mirrors>
+</settings>
+EOF
+
+# 3. 预下载依赖（cache mount 持久化本地仓库，命中缓存后不再重下）
+RUN --mount=type=cache,target=/root/.m2/repository \
+    mvn -B -Dmaven.test.skip=true -Djava.net.preferIPv4Stack=true dependency:go-offline
+
+# 4. 依赖就绪后再拷贝源码，改代码只重跑编译层
+COPY src ./src
+
+# 5. 打包
+RUN --mount=type=cache,target=/root/.m2/repository \
+    mvn -B -Dmaven.test.skip=true -Djava.net.preferIPv4Stack=true package
+
+# ==========================================
+# 阶段二：运行时镜像
+# ==========================================
 FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
-RUN apt-get -o Acquire::Retries=5 update \
+
+# 1. 换清华 apt 源并安装 ffmpeg（避免国外源超时）
+RUN sed -i 's@//.*archive.ubuntu.com@//mirrors.tuna.tsinghua.edu.cn@g; s@//security.ubuntu.com@//mirrors.tuna.tsinghua.edu.cn@g' /etc/apt/sources.list && \
+    apt-get -o Acquire::Retries=5 update \
     && apt-get -o Acquire::Retries=5 install --no-install-recommends -y \
-        ffmpeg ca-certificates curl \
+        ffmpeg \
+        ca-certificates \
+        curl \
     && rm -rf /var/lib/apt/lists/*
-# 使用自带解释器的 Linux 独立包，避免依赖系统 Python 版本。
-RUN curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 \
+
+# 2. 安装 yt-dlp（走 GitHub 加速镜像，避免直连超时）
+RUN curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 \
         -o /usr/local/bin/yt-dlp \
-        https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux \
+        https://ghproxy.net/https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux \
     && chmod a+rx /usr/local/bin/yt-dlp \
     && yt-dlp --version
+
+# 3. 拷贝构建产物
 COPY --from=build /src/target/whaa-video-*.jar /app/app.jar
+
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'local_files.dart';
+
 /// The HTTP interface of the WhaaVideo server, as used by the phone client.
 ///
 /// Every call carries the login token. A 401 becomes a [MobileApiException]
@@ -16,7 +18,13 @@ class MobileApi {
   final String baseUrl;
   final String token;
 
+  /// Ordinary JSON calls. Kept short so a dead server does not freeze the UI.
   static const Duration _timeout = Duration(seconds: 12);
+
+  /// Large multipart uploads (and waiting for the server to finish storing
+  /// them). Must outlast a multi-gigabyte transfer on a phone network; nginx
+  /// allows up to 600s of idle, so this budget is intentionally longer.
+  static const Duration _uploadTimeout = Duration(minutes: 60);
 
   /// Opens a login and returns its token.
   static Future<String> login({
@@ -181,20 +189,98 @@ class MobileApi {
 
   /// Uploads one local file. The name used by the library is the local name of
   /// the file, which is what the web client does as well.
+  ///
+  /// On Android the bytes leave through a foreground service so the OS does not
+  /// freeze or kill the transfer when the user switches apps. Other platforms
+  /// keep the Dart multipart request.
   Future<Map<String, dynamic>> upload(
     String path, {
     required String filePath,
     required String filename,
     Map<String, String> fields = const {},
   }) async {
-    final request = http.MultipartRequest('POST', _uri(path))
-      ..headers.addAll(_authorization)
-      ..fields.addAll(fields)
-      ..files.add(await http.MultipartFile.fromPath('file', filePath,
-          filename: filename));
-    final streamed = await request.send().timeout(_timeout);
-    final response = await http.Response.fromStream(streamed).timeout(_timeout);
-    return _read(response);
+    if (Platform.isAndroid) {
+      return _uploadOnAndroid(
+        path,
+        filePath: filePath,
+        filename: filename,
+        fields: fields,
+      );
+    }
+    return _uploadInDart(
+      path,
+      filePath: filePath,
+      filename: filename,
+      fields: fields,
+    );
+  }
+
+  Future<Map<String, dynamic>> _uploadOnAndroid(
+    String path, {
+    required String filePath,
+    required String filename,
+    required Map<String, String> fields,
+  }) async {
+    try {
+      final outcome = await LocalFiles.uploadInBackground(
+        url: _uri(path).toString(),
+        token: token,
+        filePath: filePath,
+        filename: filename,
+        directoryId: fields['directoryId'],
+      );
+      final ok = outcome['ok'] == true;
+      final statusCode = outcome['statusCode'] as int?;
+      final body = outcome['body'] as String? ?? '';
+      final errorMessage = outcome['errorMessage'] as String?;
+      if (ok) {
+        if (body.isEmpty) return const <String, dynamic>{};
+        try {
+          return jsonDecode(body) as Map<String, dynamic>;
+        } on FormatException {
+          throw const MobileApiException(null, '服务器返回了无法识别的数据');
+        }
+      }
+      if (statusCode == 401) {
+        throw const MobileApiException(401, '登录已过期，请重新登录');
+      }
+      throw MobileApiException(
+        statusCode,
+        errorMessage ?? _messageFor(statusCode ?? 0),
+      );
+    } on MobileApiException {
+      rethrow;
+    } on LocalFilesException catch (exception) {
+      throw MobileApiException(null, exception.message);
+    }
+  }
+
+  Future<Map<String, dynamic>> _uploadInDart(
+    String path, {
+    required String filePath,
+    required String filename,
+    required Map<String, String> fields,
+  }) async {
+    try {
+      final request = http.MultipartRequest('POST', _uri(path))
+        ..headers.addAll(_authorization)
+        ..fields.addAll(fields)
+        ..files.add(await http.MultipartFile.fromPath('file', filePath,
+            filename: filename));
+      // send() covers the whole body transfer; do not use the short JSON timeout.
+      final streamed = await request.send().timeout(_uploadTimeout);
+      final response =
+          await http.Response.fromStream(streamed).timeout(_uploadTimeout);
+      return _read(response);
+    } on MobileApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const MobileApiException(null, '上传超时，请检查网络后重试');
+    } on SocketException {
+      throw const MobileApiException(null, '无法连接服务器，请稍后重试');
+    } on http.ClientException {
+      throw const MobileApiException(null, '无法连接服务器，请稍后重试');
+    }
   }
 
   /// Streams the original file to [filePath]. The bytes never go through

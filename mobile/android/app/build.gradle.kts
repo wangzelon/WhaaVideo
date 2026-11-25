@@ -36,6 +36,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    // AGP/Kotlin lintVital currently crashes on webview_flutter_android; skip so
+    // release APKs can still be produced.
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 kotlin {

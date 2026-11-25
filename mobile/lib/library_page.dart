@@ -176,6 +176,7 @@ class LibraryPageState extends State<LibraryPage> {
       _working = true;
       _error = null;
     });
+    _notice('“${picked.name}”正在后台上传，可切换到其他应用');
     try {
       final directoryId = currentDirectoryId;
       await widget.api.upload(
@@ -192,7 +193,7 @@ class LibraryPageState extends State<LibraryPage> {
       if (exception.expired) {
         await widget.onUnauthorized();
       } else if (mounted) {
-        setState(() => _error = '文件没有入库');
+        setState(() => _error = exception.message);
       }
     } catch (_) {
       if (mounted) setState(() => _error = '无法连接服务器，请稍后重试');

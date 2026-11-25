@@ -21,6 +21,16 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+// webview_flutter_android's lintVitalAnalyzeRelease crashes under current AGP/Kotlin
+// (NoSuchMethodError on List.removeLast). Skip vital lint so release APKs still build.
+subprojects {
+    tasks.configureEach {
+        if (name.startsWith("lintVital")) {
+            enabled = false
+        }
+    }
+}
+
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }

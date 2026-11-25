@@ -1,8 +1,10 @@
 package com.example.whaa_video_mobile
 
+import android.Manifest
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -13,11 +15,13 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Hosts the Flutter engine and the small platform bridge the library needs:
- * picking one local file for upload and saving a downloaded original where the
- * phone's file manager can reach it.
+ * picking one local file for upload, saving a downloaded original where the
+ * phone's file manager can reach it, and handing large uploads to a foreground
+ * service so they survive leaving the app.
  *
  * The Dart side only ever hands over paths, so a large video is streamed
  * instead of being copied through the channel.
@@ -25,6 +29,8 @@ import java.io.FileOutputStream
 class MainActivity : FlutterActivity() {
 
     private var pendingPick: MethodChannel.Result? = null
+    private val pendingUpload = AtomicReference<MethodChannel.Result?>(null)
+    private var deferredUploadArgs: Map<String, Any?>? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -44,9 +50,111 @@ class MainActivity : FlutterActivity() {
                         discard(call.argument<String>("path"))
                         result.success(null)
                     }
+                    "uploadInBackground" -> startBackgroundUpload(
+                        url = call.argument<String>("url"),
+                        token = call.argument<String>("token"),
+                        filePath = call.argument<String>("filePath"),
+                        filename = call.argument<String>("filename"),
+                        directoryId = call.argument<String>("directoryId"),
+                        result = result,
+                    )
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun startBackgroundUpload(
+        url: String?,
+        token: String?,
+        filePath: String?,
+        filename: String?,
+        directoryId: String?,
+        result: MethodChannel.Result,
+    ) {
+        if (url.isNullOrEmpty() || token.isNullOrEmpty() ||
+            filePath.isNullOrEmpty() || filename.isNullOrEmpty()
+        ) {
+            result.error("bad_arguments", "缺少上传参数", null)
+            return
+        }
+        if (UploadForegroundService.isRunning() || pendingUpload.get() != null) {
+            result.error("busy", "已有文件正在上传", null)
+            return
+        }
+        if (!pendingUpload.compareAndSet(null, result)) {
+            result.error("busy", "已有文件正在上传", null)
+            return
+        }
+
+        val args = mapOf(
+            "url" to url,
+            "token" to token,
+            "filePath" to filePath,
+            "filename" to filename,
+            "directoryId" to directoryId,
+        )
+
+        if (needsNotificationPermission()) {
+            deferredUploadArgs = args
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                NOTIFICATION_PERMISSION_REQUEST,
+            )
+            return
+        }
+
+        launchUploadService(args)
+    }
+
+    private fun needsNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun launchUploadService(args: Map<String, Any?>) {
+        UploadForegroundService.listener = UploadForegroundService.Listener { outcome ->
+            runOnUiThread {
+                val waiting = pendingUpload.getAndSet(null)
+                UploadForegroundService.listener = null
+                if (waiting == null) return@runOnUiThread
+                try {
+                    waiting.success(outcome.toChannelMap())
+                } catch (_: Exception) {
+                    // Flutter engine may already be gone; the notification still
+                    // tells the user whether the upload finished.
+                }
+            }
+        }
+        try {
+            UploadForegroundService.start(
+                context = this,
+                uploadUrl = args["url"] as String,
+                token = args["token"] as String,
+                filePath = args["filePath"] as String,
+                filename = args["filename"] as String,
+                directoryId = args["directoryId"] as String?,
+            )
+        } catch (error: Exception) {
+            UploadForegroundService.listener = null
+            val waiting = pendingUpload.getAndSet(null)
+            waiting?.error("upload_failed", "无法开始后台上传", null)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != NOTIFICATION_PERMISSION_REQUEST) return
+        val args = deferredUploadArgs
+        deferredUploadArgs = null
+        if (args == null) return
+        // Foreground service still runs without the permission; the OS may hide
+        // the notification, but the upload itself continues.
+        launchUploadService(args)
     }
 
     private fun startPick(result: MethodChannel.Result) {
@@ -188,6 +296,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "whaa/mobile_files"
         private const val PICK_REQUEST = 0x5748
+        private const val NOTIFICATION_PERMISSION_REQUEST = 0x5749
         private val ILLEGAL = Regex("[\\\\/:*?\"<>|]")
     }
 }

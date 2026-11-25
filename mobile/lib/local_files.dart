@@ -68,6 +68,39 @@ class LocalFiles {
     }
   }
 
+  /// Uploads on Android through a foreground service so the transfer keeps
+  /// running after the user leaves the app. Returns the raw platform map with
+  /// ok / statusCode / body / errorMessage.
+  static Future<Map<String, dynamic>> uploadInBackground({
+    required String url,
+    required String token,
+    required String filePath,
+    required String filename,
+    String? directoryId,
+  }) async {
+    try {
+      final result = await _channel.invokeMapMethod<String, dynamic>(
+        'uploadInBackground',
+        <String, Object?>{
+          'url': url,
+          'token': token,
+          'filePath': filePath,
+          'filename': filename,
+          if (directoryId != null && directoryId.isNotEmpty)
+            'directoryId': directoryId,
+        },
+      );
+      if (result == null) {
+        throw const LocalFilesException('上传没有完成');
+      }
+      return Map<String, dynamic>.from(result);
+    } on MissingPluginException {
+      throw const LocalFilesException('这台设备暂不支持后台上传');
+    } on PlatformException catch (error) {
+      throw LocalFilesException(error.message ?? '上传没有完成');
+    }
+  }
+
   static Future<Map<String, dynamic>?> _invokeMap(
     String method, [
     Map<String, Object>? arguments,
