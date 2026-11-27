@@ -54,6 +54,9 @@ class _VideoPlaybackPageState extends State<VideoPlaybackPage> {
       }
       await _controller.initialize();
       await _controller.setPlaybackSpeed(_speed);
+      // Start playback immediately so the platform player fills the forward
+      // buffer at network speed instead of waiting for a manual tap.
+      await _controller.play();
       if (mounted) setState(() {});
     } on MobileApiException catch (exception) {
       if (exception.statusCode == 401) {
@@ -64,6 +67,23 @@ class _VideoPlaybackPageState extends State<VideoPlaybackPage> {
     } catch (_) {
       if (mounted) setState(() => _error = '视频加载失败，请稍后重试');
     }
+  }
+
+  double get _bufferedFraction {
+    final value = _controller.value;
+    if (!value.isInitialized || value.duration.inMilliseconds <= 0) {
+      return 0;
+    }
+    if (value.buffered.isEmpty) return 0;
+    return (value.buffered.last.end.inMilliseconds / value.duration.inMilliseconds)
+        .clamp(0.0, 1.0);
+  }
+
+  String get _bufferLabel {
+    final percent = (_bufferedFraction * 100).clamp(0, 100).toStringAsFixed(0);
+    if (!_controller.value.isInitialized) return '正在加载 $percent%';
+    if (_controller.value.isBuffering) return '缓冲中 $percent%';
+    return '已缓冲 $percent%';
   }
 
   void _onPlayerChanged() {
@@ -216,10 +236,33 @@ class _VideoPlaybackPageState extends State<VideoPlaybackPage> {
                               fit: StackFit.expand,
                               children: [
                                 _posterCover(),
-                                const ColoredBox(
-                                  color: Color(0x33000000),
-                                  child: Center(
-                                    child: CircularProgressIndicator(),
+                                const ColoredBox(color: Color(0x66000000)),
+                                Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 24,
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        LinearProgressIndicator(
+                                          value: _bufferedFraction > 0
+                                              ? _bufferedFraction
+                                              : null,
+                                          minHeight: 6,
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        Text(
+                                          _bufferLabel,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ],
@@ -230,7 +273,52 @@ class _VideoPlaybackPageState extends State<VideoPlaybackPage> {
                             children: [
                               AspectRatio(
                                 aspectRatio: value.aspectRatio,
-                                child: VideoPlayer(_controller),
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    VideoPlayer(_controller),
+                                    if (value.isBuffering)
+                                      Align(
+                                        alignment: Alignment.bottomCenter,
+                                        child: Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            16,
+                                            0,
+                                            16,
+                                            12,
+                                          ),
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              LinearProgressIndicator(
+                                                value: _bufferedFraction > 0
+                                                    ? _bufferedFraction
+                                                    : null,
+                                                minHeight: 5,
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                              ),
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                _bufferLabel,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  shadows: [
+                                                    Shadow(
+                                                      blurRadius: 4,
+                                                      color: Colors.black54,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
                               _controls(value, dark: false),
                             ],
@@ -352,9 +440,27 @@ class _VideoPlaybackPageState extends State<VideoPlaybackPage> {
           ),
         ),
         if (value.isBuffering)
-          LinearProgressIndicator(
-            color: dark ? Colors.white : null,
-            backgroundColor: dark ? Colors.white24 : null,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Column(
+              children: [
+                LinearProgressIndicator(
+                  value: _bufferedFraction > 0 ? _bufferedFraction : null,
+                  color: dark ? Colors.white : null,
+                  backgroundColor: dark ? Colors.white24 : null,
+                  minHeight: 4,
+                ),
+                const SizedBox(height: 4),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _bufferLabel,
+                    style: textStyle?.copyWith(fontSize: 12) ??
+                        const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
           ),
       ],
     );

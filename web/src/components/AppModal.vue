@@ -49,7 +49,7 @@ onBeforeUnmount(() =>
 </script>
 
 <template>
-  <div v-if="open" class="modal-overlay" @click.self="$emit('close')">
+  <div v-if="open" class="modal-overlay">
     <section
       ref="modalElement"
       class="modal"

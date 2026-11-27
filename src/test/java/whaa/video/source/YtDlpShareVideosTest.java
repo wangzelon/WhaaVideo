@@ -41,6 +41,23 @@ class YtDlpShareVideosTest {
     }
 
     @Test
+    @DisplayName("解析 yt-dlp 进度行得到百分比和速度")
+    void parsesDownloadProgressLines() {
+        YtDlpShareVideos.LineProgress line = YtDlpShareVideos.parseDownloadProgress(
+                "[download]  45.2% of ~ 10.00MiB at  1.23MiB/s ETA 00:05");
+        assertThat(line).isNotNull();
+        assertThat(line.percent()).isEqualTo(45.2);
+        assertThat(line.speed()).isEqualTo("1.23MiB/s");
+        assertThat(line.eta()).isEqualTo("00:05");
+
+        YtDlpShareVideos.LineProgress fragment =
+                YtDlpShareVideos.parseDownloadProgress("[download] Downloading fragment 45/100");
+        assertThat(fragment).isNotNull();
+        assertThat(fragment.percent()).isEqualTo(45.0);
+        assertThat(fragment.raw()).contains("分片 45/100");
+    }
+
+    @Test
     @DisplayName("把登录付费 DRM 失败映射成中文说明")
     void mapsRestrictedFailuresToChinese() {
         URI page = URI.create("https://www.iqiyi.com/v_abc.html");
@@ -136,6 +153,20 @@ class YtDlpShareVideosTest {
         assertThat(downloaded.fileName()).isEqualTo("Fake Share Title.mp4");
         assertThat(new String(downloaded.bytes(), StandardCharsets.UTF_8))
                 .isEqualTo("fake-ytdlp-video-bytes");
+    }
+
+    @Test
+    @DisplayName("带 Referer 下载 m3u8 时假 yt-dlp 仍能写出文件")
+    void downloadsM3u8WithRefererThroughFakeBinary() throws Exception {
+        Path launcher = FakeYtDlpLaunchers.install();
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies);
+
+        YtDlpShareVideos.DownloadedVideo downloaded = client.download(
+                URI.create("https://cdn.example.com/video/index.m3u8"),
+                URI.create("https://play.example.com/v5/1-1-1.html"));
+
+        assertThat(downloaded.fileName()).isEqualTo("Fake Share Title.mp4");
+        assertThat(downloaded.bytes()).isNotEmpty();
     }
 
     @Test

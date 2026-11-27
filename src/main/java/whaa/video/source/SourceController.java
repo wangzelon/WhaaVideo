@@ -33,7 +33,8 @@ public class SourceController {
 
     @GetMapping("/sources")
     public Map<String, Object> list() {
-        List<Map<String, Object>> items = sources.findAllByOrderByNameAsc().stream().map(SourceController::view).toList();
+        List<Map<String, Object>> items =
+                sources.findAllByOrderByNameAsc().stream().map(this::view).toList();
         return Map.of("sources", items);
     }
 
@@ -123,7 +124,7 @@ public class SourceController {
         }
     }
 
-    private static Map<String, Object> view(IngestSource source) {
+    private Map<String, Object> view(IngestSource source) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", source.id().toString());
         result.put("name", source.name());
@@ -136,9 +137,13 @@ public class SourceController {
         result.put("lastStartedAt", source.lastStartedAt() == null ? "" : source.lastStartedAt().toString());
         result.put("lastFinishedAt", source.lastFinishedAt() == null ? "" : source.lastFinishedAt().toString());
         result.put("lastImportedCount", source.lastImportedCount() == null ? 0 : source.lastImportedCount());
-        result.put("running", source.lastStartedAt() != null
-                && (source.lastFinishedAt() == null || source.lastStartedAt().isAfter(source.lastFinishedAt())));
+        boolean running = source.lastStartedAt() != null
+                && (source.lastFinishedAt() == null || source.lastStartedAt().isAfter(source.lastFinishedAt()));
+        result.put("running", running);
         result.put("lastError", source.lastError() == null ? "" : source.lastError());
+        if (running) {
+            executions.progressOf(source.id()).ifPresent(snapshot -> result.put("progress", snapshot.toMap()));
+        }
         return result;
     }
 

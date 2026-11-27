@@ -71,10 +71,16 @@ const textError = ref("");
 const watchFile = ref<LibraryFile | null>(null);
 const playbackError = ref("");
 const videoElement = ref<HTMLVideoElement | null>(null);
+const bufferPercent = ref(0);
+const bufferLabel = ref("正在加载…");
+const showBufferOverlay = ref(false);
 
 let onlyOfficeInstance: OnlyOfficeInstance | null = null;
 let hlsPlayer: { destroy(): void } | null = null;
 let pollTimer: number | undefined;
+let bufferTimer: number | undefined;
+let bufferElement: HTMLVideoElement | null = null;
+const onBufferRefresh = () => updateBufferUi();
 
 const uploadDirectory = computed(() => uploadTarget.value.id);
 
@@ -409,11 +415,63 @@ function closePreview(): void {
   previewError.value = "";
 }
 
+function updateBufferUi(): void {
+  const element = videoElement.value;
+  if (!element) return;
+  const duration = element.duration;
+  if (!Number.isFinite(duration) || duration <= 0 || element.buffered.length === 0) {
+    if (showBufferOverlay.value) {
+      bufferLabel.value = "正在加载…";
+      bufferPercent.value = 0;
+    }
+    return;
+  }
+  const bufferedEnd = element.buffered.end(element.buffered.length - 1);
+  const ahead = Math.max(0, bufferedEnd - element.currentTime);
+  const percent = Math.max(0, Math.min(100, (bufferedEnd / duration) * 100));
+  bufferPercent.value = percent;
+  bufferLabel.value =
+    ahead < 1
+      ? `缓冲中 ${percent.toFixed(0)}%`
+      : `已缓冲 ${percent.toFixed(0)}% · 超前 ${Math.floor(ahead)} 秒`;
+  // Keep overlay while the player is waiting or has less than ~8s buffered ahead.
+  const waiting = element.readyState < 3 || element.seeking;
+  showBufferOverlay.value = waiting || ahead < 8;
+}
+
+function startBufferMonitor(element: HTMLVideoElement): void {
+  stopBufferMonitor();
+  bufferElement = element;
+  element.addEventListener("progress", onBufferRefresh);
+  element.addEventListener("waiting", onBufferRefresh);
+  element.addEventListener("playing", onBufferRefresh);
+  element.addEventListener("timeupdate", onBufferRefresh);
+  element.addEventListener("loadedmetadata", onBufferRefresh);
+  bufferTimer = window.setInterval(onBufferRefresh, 500);
+}
+
+function stopBufferMonitor(): void {
+  if (bufferTimer !== undefined) {
+    window.clearInterval(bufferTimer);
+    bufferTimer = undefined;
+  }
+  if (!bufferElement) return;
+  bufferElement.removeEventListener("progress", onBufferRefresh);
+  bufferElement.removeEventListener("waiting", onBufferRefresh);
+  bufferElement.removeEventListener("playing", onBufferRefresh);
+  bufferElement.removeEventListener("timeupdate", onBufferRefresh);
+  bufferElement.removeEventListener("loadedmetadata", onBufferRefresh);
+  bufferElement = null;
+}
+
 async function openPlayback(file: LibraryFile): Promise<void> {
   error.value = "";
   playbackError.value = "";
   closePlayback();
   watchFile.value = file;
+  bufferPercent.value = 0;
+  bufferLabel.value = "正在加载…";
+  showBufferOverlay.value = true;
   await nextTick();
   try {
     const { default: HlsLibrary } = await import("hls.js");
@@ -426,7 +484,25 @@ async function openPlayback(file: LibraryFile): Promise<void> {
       playbackError.value = "播放器暂时不可用";
       return;
     }
+    element.preload = "auto";
+    // Prefer filling the forward buffer as fast as the network allows (VOD).
     const player = new HlsLibrary({
+      enableWorker: true,
+      lowLatencyMode: false,
+      backBufferLength: 90,
+      maxBufferLength: 180,
+      maxMaxBufferLength: 900,
+      maxBufferSize: 250 * 1000 * 1000,
+      maxBufferHole: 0.5,
+      highBufferWatchdogPeriod: 1,
+      nudgeMaxRetry: 5,
+      startFragPrefetch: true,
+      testBandwidth: true,
+      progressive: true,
+      autoStartLoad: true,
+      fragLoadingTimeOut: 120,
+      manifestLoadingTimeOut: 30,
+      levelLoadingTimeOut: 30,
       xhrSetup(xhr) {
         xhr.setRequestHeader("Authorization", `Bearer ${token.value}`);
       },
@@ -438,16 +514,20 @@ async function openPlayback(file: LibraryFile): Promise<void> {
         closePlayback();
       }
     });
+    player.on(HlsLibrary.Events.FRAG_BUFFERED, () => updateBufferUi());
+    player.on(HlsLibrary.Events.FRAG_LOADED, () => updateBufferUi());
     player.on(HlsLibrary.Events.MEDIA_ATTACHED, () => {
       player.loadSource(`/files/${file.id}/playback/index.m3u8`);
     });
     player.attachMedia(element);
+    startBufferMonitor(element);
   } catch {
     playbackError.value = "播放器暂时不可用";
   }
 }
 
 function closePlayback(): void {
+  stopBufferMonitor();
   hlsPlayer?.destroy();
   hlsPlayer = null;
   videoElement.value?.pause();
@@ -455,6 +535,9 @@ function closePlayback(): void {
   videoElement.value?.load();
   watchFile.value = null;
   playbackError.value = "";
+  showBufferOverlay.value = false;
+  bufferPercent.value = 0;
+  bufferLabel.value = "正在加载…";
 }
 
 function loadOnlyOfficeApi(url: string): Promise<void> {
@@ -786,7 +869,13 @@ void load();
   >
     <p v-if="playbackError" class="error-line">{{ playbackError }}</p>
     <div class="video-wrap">
-      <video ref="videoElement" controls playsinline></video>
+      <video ref="videoElement" controls playsinline preload="auto"></video>
+      <div v-if="showBufferOverlay && !playbackError" class="video-buffer-overlay">
+        <div class="progress-track video-buffer-track">
+          <div class="progress-fill" :style="{ width: `${bufferPercent}%` }"></div>
+        </div>
+        <span class="video-buffer-label">{{ bufferLabel }}</span>
+      </div>
     </div>
   </AppModal>
 </template>

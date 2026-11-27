@@ -4,7 +4,7 @@ import AppModal from "../components/AppModal.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import DirectoryPicker from "../components/DirectoryPicker.vue";
 import { ApiError, api } from "../api";
-import type { SourceItem } from "../types";
+import type { SourceItem, SourceProgress } from "../types";
 
 const emit = defineEmits<{ notice: [message: string] }>();
 
@@ -28,6 +28,8 @@ const cookies = ref<CookiesStatus>({ present: false, sizeBytes: 0, updatedAt: ""
 const loading = ref(false);
 const cookiesBusy = ref(false);
 const busy = ref(false);
+/** Source id whose execute request is in flight (does not block other sources). */
+const startingId = ref<string | null>(null);
 const error = ref("");
 
 const editorOpen = ref(false);
@@ -57,17 +59,21 @@ function messageOf(caught: unknown, fallback: string): string {
   return caught instanceof ApiError ? caught.message : fallback;
 }
 
-async function load(): Promise<void> {
-  loading.value = true;
-  error.value = "";
+async function load(quiet = false): Promise<void> {
+  if (!quiet) loading.value = true;
+  if (!quiet) error.value = "";
   try {
     const body = await api.get<{ sources: SourceItem[] }>("/sources");
     sources.value = body.sources;
+    if (resultTarget.value) {
+      const latest = body.sources.find((item) => item.id === resultTarget.value?.id);
+      if (latest) resultTarget.value = latest;
+    }
     schedule();
   } catch (caught) {
     error.value = messageOf(caught, "来源没有加载");
   } finally {
-    loading.value = false;
+    if (!quiet) loading.value = false;
   }
 }
 
@@ -132,8 +138,36 @@ function schedule(): void {
   }
   if (timer !== undefined) return;
   timer = window.setInterval(() => {
-    void load();
-  }, 4000);
+    void load(true);
+  }, 2000);
+}
+
+function progressPercent(progress: SourceProgress | null | undefined): number {
+  if (!progress) return 0;
+  if (typeof progress.percent === "number" && Number.isFinite(progress.percent)) {
+    return Math.max(0, Math.min(100, progress.percent));
+  }
+  if (progress.totalCount > 0) {
+    return Math.max(0, Math.min(100, (progress.doneCount / progress.totalCount) * 100));
+  }
+  return 0;
+}
+
+function progressLabel(progress: SourceProgress | null | undefined): string {
+  if (!progress) return "执行中";
+  const parts: string[] = [];
+  if (progress.message) parts.push(progress.message);
+  if (typeof progress.percent === "number" && Number.isFinite(progress.percent)) {
+    parts.push(`${progress.percent.toFixed(1)}%`);
+  }
+  if (progress.speed) parts.push(progress.speed);
+  if (progress.eta) parts.push(`剩余 ${progress.eta}`);
+  return parts.join(" · ") || "执行中";
+}
+
+function shortUrl(value: string): string {
+  if (!value) return "";
+  return value.length > 64 ? `${value.slice(0, 64)}…` : value;
 }
 
 function cycleLabel(source: SourceItem): string {
@@ -222,19 +256,19 @@ async function save(): Promise<void> {
 }
 
 async function execute(source: SourceItem): Promise<void> {
-  busy.value = true;
+  startingId.value = source.id;
   error.value = "";
   try {
     await api.post(`/sources/${source.id}/executions`);
-    emit("notice", `“${source.name}”已开始执行`);
+    emit("notice", `“${source.name}”已开始执行（会依次处理其中的全部地址）`);
     await load();
   } catch (caught) {
     error.value =
       caught instanceof ApiError && caught.status === 409
-        ? "这个来源正在执行"
+        ? `“${source.name}”正在执行中，同一来源会依次处理全部地址，请等结束后再点`
         : messageOf(caught, "来源没有开始执行");
   } finally {
-    busy.value = false;
+    startingId.value = null;
   }
 }
 
@@ -268,7 +302,7 @@ void loadCookies();
     <header class="panel-head">
       <h2>数据来源</h2>
       <div class="row">
-        <button class="btn" type="button" :disabled="loading" @click="load">刷新</button>
+        <button class="btn" type="button" :disabled="loading" @click="() => load()">刷新</button>
         <button class="btn btn-primary" type="button" @click="openCreate">新建来源</button>
       </div>
     </header>
@@ -301,7 +335,28 @@ void loadCookies();
               <td class="muted small">{{ formatTime(source.lastFinishedAt) }}</td>
               <td>{{ source.lastImportedCount }}</td>
               <td>
-                <span v-if="source.running" class="badge warn">执行中</span>
+                <div v-if="source.running" class="source-progress">
+                  <div class="source-progress-meta">
+                    <span class="badge warn">执行中</span>
+                    <span class="muted small">{{ progressLabel(source.progress) }}</span>
+                  </div>
+                  <div
+                    class="progress-track"
+                    :title="source.progress?.currentAddress || '执行中'"
+                  >
+                    <div
+                      class="progress-fill"
+                      :style="{ width: `${progressPercent(source.progress)}%` }"
+                    ></div>
+                  </div>
+                  <div
+                    v-if="source.progress?.currentAddress"
+                    class="muted small source-progress-url"
+                    :title="source.progress.currentAddress"
+                  >
+                    {{ shortUrl(source.progress.currentAddress) }}
+                  </div>
+                </div>
                 <span v-else-if="source.lastError" class="badge danger" :title="source.lastError">
                   有地址没拿到
                 </span>
@@ -313,10 +368,10 @@ void loadCookies();
                   <button
                     class="btn btn-quiet"
                     type="button"
-                    :disabled="source.running || busy"
+                    :disabled="source.running || startingId === source.id"
                     @click="execute(source)"
                   >
-                    执行
+                    {{ startingId === source.id ? "启动中…" : "执行" }}
                   </button>
                   <button class="btn btn-quiet" type="button" @click="resultTarget = source">
                     结果
@@ -341,7 +396,9 @@ void loadCookies();
         还没有来源。来源把页面、列表或视频地址经 yt-dlp 入库到选定目录。
       </p>
       <p class="muted small">
-        全部地址经 yt-dlp 解析；播放列表/频道每次最多入库 100 条。来源保存后不会自动执行；周期从一次执行的开始时间算起，最短 1 小时。删除来源不会删除已经入库的文件。
+        全部地址经 yt-dlp 解析；播放列表/频道每次最多入库 100 条。一个来源点一次「执行」会依次处理其中全部地址，执行中不能重复点；不同来源可并行（默认最多 5
+        个，可用 SOURCE_EXECUTION_CONCURRENCY 调整）。来源保存后不会自动执行；周期从一次执行的开始时间算起，最短 1
+        小时。删除来源不会删除已经入库的文件。
       </p>
     </div>
   </section>
@@ -446,6 +503,20 @@ void loadCookies();
         <strong>状态：</strong>
         {{ resultTarget.running ? "执行中" : resultTarget.lastFinishedAt ? "上次执行已结束" : "还没执行过" }}
       </p>
+      <div v-if="resultTarget.running && resultTarget.progress" class="source-progress">
+        <div class="source-progress-meta">
+          <span class="muted small">{{ progressLabel(resultTarget.progress) }}</span>
+        </div>
+        <div class="progress-track">
+          <div
+            class="progress-fill"
+            :style="{ width: `${progressPercent(resultTarget.progress)}%` }"
+          ></div>
+        </div>
+        <p v-if="resultTarget.progress.currentAddress" class="muted small">
+          {{ resultTarget.progress.currentAddress }}
+        </p>
+      </div>
       <p><strong>开始：</strong>{{ formatTime(resultTarget.lastStartedAt) }}</p>
       <p><strong>结束：</strong>{{ formatTime(resultTarget.lastFinishedAt) }}</p>
       <p><strong>上次入库：</strong>{{ resultTarget.lastImportedCount }} 个文件</p>

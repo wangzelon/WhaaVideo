@@ -491,6 +491,40 @@ textarea {
   color: var(--muted);
 }
 
+.source-progress {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 11rem;
+  max-width: 18rem;
+}
+
+.source-progress-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.source-progress-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progress-track {
+  height: 0.45rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #ece7db;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #c9852f, #e0a24a);
+  transition: width 0.35s ease;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -673,6 +707,7 @@ textarea {
 }
 
 .video-wrap {
+  position: relative;
   height: 100%;
 }
 
@@ -681,6 +716,33 @@ textarea {
   height: 100%;
   background: #111;
   border-radius: 8px;
+}
+
+.video-buffer-overlay {
+  position: absolute;
+  right: 1rem;
+  bottom: 3.25rem;
+  left: 1rem;
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  pointer-events: none;
+}
+
+.video-buffer-track {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.video-buffer-track .progress-fill {
+  background: linear-gradient(90deg, #7cb342, #c0e27a);
+}
+
+.video-buffer-label {
+  font-size: 0.78rem;
+  line-height: 1.3;
 }
 
 /* ---------------------------------------------------------------- 登录 */

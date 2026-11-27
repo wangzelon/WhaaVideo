@@ -1,6 +1,8 @@
 package whaa.video.source;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,7 +16,12 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -29,13 +36,28 @@ public class YtDlpShareVideos {
 
     public static final int MAX_PLAYLIST_ITEMS = 100;
 
+    private static final Pattern DOWNLOAD_PERCENT = Pattern.compile(
+            "\\[download\\]\\s+(\\d+(?:\\.\\d+)?)%\\s+of\\s+~?\\s*(\\S+)\\s+at\\s+\\s*(\\S+)\\s+ETA\\s+(\\S+)");
+    private static final Pattern DOWNLOAD_FRAGMENT =
+            Pattern.compile("Downloading fragment\\s+(\\d+)\\s*/\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
+
     private final String ytdlp;
     private final YtDlpCookies cookies;
+    private final Duration downloadTimeout;
 
+    /** Test helper: default 120-minute download timeout. */
+    public YtDlpShareVideos(String ytdlp, YtDlpCookies cookies) {
+        this(ytdlp, cookies, 120L);
+    }
+
+    @Autowired
     public YtDlpShareVideos(
-            @Value("${whaa.video.ytdlp-path:yt-dlp}") String ytdlp, YtDlpCookies cookies) {
+            @Value("${whaa.video.ytdlp-path:yt-dlp}") String ytdlp,
+            YtDlpCookies cookies,
+            @Value("${whaa.video.ytdlp-download-timeout-minutes:120}") long downloadTimeoutMinutes) {
         this.ytdlp = ytdlp;
         this.cookies = cookies;
+        this.downloadTimeout = Duration.ofMinutes(Math.max(1, downloadTimeoutMinutes));
     }
 
     public String canonicalAddress(URI page) {
@@ -82,6 +104,15 @@ public class YtDlpShareVideos {
     }
 
     public DownloadedVideo download(URI page) throws Exception {
+        return download(page, null, null);
+    }
+
+    public DownloadedVideo download(URI page, URI referer) throws Exception {
+        return download(page, referer, null);
+    }
+
+    public DownloadedVideo download(URI page, URI referer, Consumer<LineProgress> onProgress)
+            throws Exception {
         Path work = Files.createTempDirectory("whaa-ytdlp-");
         try {
             Path outputTemplate = work.resolve("media.%(ext)s");
@@ -91,7 +122,9 @@ public class YtDlpShareVideos {
             command.add("--no-playlist");
             command.add("--no-warnings");
             command.add("--newline");
+            command.add("--progress");
             appendCookies(command);
+            appendReferer(command, referer);
             command.add("-f");
             command.add("bv*+ba/b/best");
             command.add("--merge-output-format");
@@ -106,7 +139,10 @@ public class YtDlpShareVideos {
             command.add("--print");
             command.add("after_move:%(filepath)s");
             command.add(page.toString());
-            int code = run(command, work, logFile, Duration.ofMinutes(15));
+            int code = run(command, work, logFile, downloadTimeout, line -> {
+                LineProgress parsed = parseDownloadProgress(line);
+                if (parsed != null && onProgress != null) onProgress.accept(parsed);
+            });
             String log = Files.exists(logFile) ? Files.readString(logFile, StandardCharsets.UTF_8) : "";
             if (code != 0) throw new IOException(friendlyError(log, page, cookies.present()));
             Path media = findMedia(work);
@@ -120,6 +156,64 @@ public class YtDlpShareVideos {
         } finally {
             deleteTree(work);
         }
+    }
+
+    static LineProgress parseDownloadProgress(String line) {
+        if (line == null || line.isBlank()) return null;
+        String trimmed = line.trim();
+        Matcher percent = DOWNLOAD_PERCENT.matcher(trimmed);
+        if (percent.find()) {
+            Double value = parseDouble(percent.group(1));
+            String speed = normalizeSpeed(percent.group(3));
+            String eta = percent.group(4);
+            if ("Unknown".equalsIgnoreCase(eta)) eta = "";
+            return new LineProgress(value, speed, eta, trimmed);
+        }
+        Matcher fragment = DOWNLOAD_FRAGMENT.matcher(trimmed);
+        if (fragment.find()) {
+            int current = parseInt(fragment.group(1));
+            int total = parseInt(fragment.group(2));
+            if (current > 0 && total > 0) {
+                double value = Math.min(100.0, current * 100.0 / total);
+                return new LineProgress(value, "", "", "分片 " + current + "/" + total);
+            }
+        }
+        return null;
+    }
+
+    private static Double parseDouble(String raw) {
+        try {
+            return Double.parseDouble(raw);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private static int parseInt(String raw) {
+        try {
+            return Integer.parseInt(raw);
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+
+    private static String normalizeSpeed(String speed) {
+        if (speed == null) return "";
+        String trimmed = speed.trim();
+        if (trimmed.isEmpty() || trimmed.equalsIgnoreCase("Unknown") || trimmed.contains("Unknown")) {
+            return "";
+        }
+        return trimmed;
+    }
+
+    private static void appendReferer(List<String> command, URI referer) {
+        if (referer == null) return;
+        String value = referer.toString();
+        if (value.isBlank()) return;
+        command.add("--referer");
+        command.add(value);
+        command.add("--add-header");
+        command.add("User-Agent:" + UnlockPlayStreamResolver.USER_AGENT);
     }
 
     private void appendCookies(List<String> command) {
@@ -190,11 +284,41 @@ public class YtDlpShareVideos {
 
     private int run(List<String> command, Path workDir, Path logFile, Duration timeout)
             throws IOException, InterruptedException, TimeoutException {
+        return run(command, workDir, logFile, timeout, null);
+    }
+
+    private int run(
+            List<String> command,
+            Path workDir,
+            Path logFile,
+            Duration timeout,
+            Consumer<String> onLine)
+            throws IOException, InterruptedException, TimeoutException {
         Process process = new ProcessBuilder(command)
                 .directory(workDir.toFile())
                 .redirectErrorStream(true)
-                .redirectOutput(logFile.toFile())
                 .start();
+        StringBuilder captured = new StringBuilder();
+        AtomicReference<IOException> readError = new AtomicReference<>();
+        Thread reader = new Thread(() -> {
+            try (BufferedReader buffered = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = buffered.readLine()) != null) {
+                    captured.append(line).append('\n');
+                    if (onLine != null) {
+                        try {
+                            onLine.accept(line);
+                        } catch (RuntimeException ignored) {
+                        }
+                    }
+                }
+            } catch (IOException ex) {
+                readError.set(ex);
+            }
+        }, "ytdlp-stdout");
+        reader.setDaemon(true);
+        reader.start();
         boolean finished;
         try {
             finished = process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);
@@ -205,8 +329,13 @@ public class YtDlpShareVideos {
         }
         if (!finished) {
             process.destroyForcibly();
-            throw new TimeoutException("yt-dlp 下载超时。");
+            reader.join(2000);
+            Files.writeString(logFile, captured.toString(), StandardCharsets.UTF_8);
+            throw new TimeoutException("yt-dlp 下载超时（超过 " + timeout.toMinutes() + " 分钟）。");
         }
+        reader.join(5000);
+        Files.writeString(logFile, captured.toString(), StandardCharsets.UTF_8);
+        if (readError.get() != null) throw readError.get();
         return process.exitValue();
     }
 
@@ -318,4 +447,6 @@ public class YtDlpShareVideos {
     public record ExpandResult(List<PlaylistEntry> entries, boolean truncated, int totalFound) {}
 
     public record DownloadedVideo(String fileName, byte[] bytes) {}
+
+    public record LineProgress(Double percent, String speed, String eta, String raw) {}
 }

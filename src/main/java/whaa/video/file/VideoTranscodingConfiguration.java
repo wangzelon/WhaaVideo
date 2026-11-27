@@ -1,5 +1,6 @@
 package whaa.video.file;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -22,10 +23,12 @@ class VideoTranscodingConfiguration {
     }
 
     @Bean(name = "sourceExecutionExecutor")
-    ThreadPoolTaskExecutor sourceExecutionExecutor() {
+    ThreadPoolTaskExecutor sourceExecutionExecutor(
+            @Value("${whaa.video.source-execution-concurrency:5}") int concurrency) {
+        int pool = Math.max(1, Math.min(concurrency, 32));
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(2);
-        executor.setMaxPoolSize(2);
+        executor.setCorePoolSize(pool);
+        executor.setMaxPoolSize(pool);
         executor.setQueueCapacity(100);
         executor.setThreadNamePrefix("source-execution-");
         executor.setWaitForTasksToCompleteOnShutdown(true);

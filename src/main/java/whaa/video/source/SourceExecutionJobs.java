@@ -6,6 +6,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,8 +36,10 @@ public class SourceExecutionJobs {
     private final Originals originals;
     private final VideoTranscodingJobs transcoding;
     private final YtDlpShareVideos ytdlp;
+    private final UnlockPlayStreamResolver unlockPlay;
     private final Executor executor;
     private final Set<UUID> active = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<UUID, SourceExecutionProgress> progress = new ConcurrentHashMap<>();
 
     public SourceExecutionJobs(
             IngestSourceRepository sources,
@@ -43,12 +47,14 @@ public class SourceExecutionJobs {
             Originals originals,
             VideoTranscodingJobs transcoding,
             YtDlpShareVideos ytdlp,
+            UnlockPlayStreamResolver unlockPlay,
             @Qualifier("sourceExecutionExecutor") Executor executor) {
         this.sources = sources;
         this.files = files;
         this.originals = originals;
         this.transcoding = transcoding;
         this.ytdlp = ytdlp;
+        this.unlockPlay = unlockPlay;
         this.executor = executor;
     }
 
@@ -60,13 +66,19 @@ public class SourceExecutionJobs {
                     execute(id);
                 } finally {
                     active.remove(id);
+                    progress.remove(id);
                 }
             });
             return true;
         } catch (RuntimeException ex) {
             active.remove(id);
+            progress.remove(id);
             throw ex;
         }
+    }
+
+    public Optional<SourceExecutionProgress> progressOf(UUID id) {
+        return Optional.ofNullable(progress.get(id));
     }
 
     @Scheduled(fixedDelay = 60000)
@@ -99,25 +111,46 @@ public class SourceExecutionJobs {
         if (source == null) return;
         source.start(Instant.now());
         sources.save(source);
+        publish(id, SourceExecutionProgress.resolving(source.sourceText().trim()));
         try {
-            List<VideoFetch> fetches = videoFetches(source, error);
+            List<VideoFetch> fetches = videoFetches(id, source, error);
             if (fetches.isEmpty() && error[0] == null) {
                 error[0] = source.page()
                         ? "没有解析到可入库的视频：" + source.sourceText().trim()
                         : "没有可入库的视频地址。";
             }
+            int total = fetches.size();
+            int index = 0;
             for (VideoFetch fetch : fetches) {
                 if (sources.findById(id).isEmpty()) break;
-                if (source.seen(fetch.address())) continue;
+                if (source.seen(fetch.address())) {
+                    index++;
+                    continue;
+                }
+                final int doneCount = index;
+                publish(id, SourceExecutionProgress.downloading(doneCount, total, fetch.address(), 0.0, "", ""));
                 try {
-                    YtDlpShareVideos.DownloadedVideo downloaded = ytdlp.download(fetch.page());
+                    YtDlpShareVideos.DownloadedVideo downloaded = ytdlp.download(
+                            fetch.page(),
+                            fetch.referer(),
+                            line -> publish(
+                                    id,
+                                    SourceExecutionProgress.downloading(
+                                            doneCount,
+                                            total,
+                                            fetch.address(),
+                                            line.percent(),
+                                            line.speed(),
+                                            line.eta())));
                     String name = downloaded.fileName();
                     if (name.isBlank() || !FileFormats.video(FileFormats.extensionOf(name))) {
                         missed.add(fetch.address());
                         String detail = "下载结果不是可入库的视频文件：" + (name.isBlank() ? "(空文件名)" : name);
                         error[0] = error[0] == null ? detail : error[0] + " " + detail;
+                        index++;
                         continue;
                     }
+                    publish(id, SourceExecutionProgress.importing(doneCount, total, fetch.address()));
                     String key = UUID.randomUUID().toString();
                     originals.put(key, downloaded.bytes());
                     LibraryFile file = files.save(new LibraryFile(
@@ -139,6 +172,7 @@ public class SourceExecutionJobs {
                     }
                     log.warn("Could not ingest source address {}", fetch.address(), itemError);
                 }
+                index++;
             }
         } catch (Exception ex) {
             error[0] = ex.getMessage() == null ? "来源执行失败" : ex.getMessage();
@@ -152,7 +186,7 @@ public class SourceExecutionJobs {
         }
     }
 
-    private List<VideoFetch> videoFetches(IngestSource source, String[] error) throws Exception {
+    private List<VideoFetch> videoFetches(UUID id, IngestSource source, String[] error) throws Exception {
         List<String> urls = new ArrayList<>();
         if (source.page()) {
             String address = source.sourceText().trim();
@@ -166,6 +200,18 @@ public class SourceExecutionJobs {
         List<VideoFetch> fetches = new ArrayList<>();
         for (String url : urls) {
             URI page = URI.create(url);
+            publish(id, SourceExecutionProgress.resolving(url));
+            if (looksLikeM3u8(page)) {
+                fetches.add(new VideoFetch(url, page, null));
+                continue;
+            }
+            var unlocked = unlockPlay.resolve(page);
+            if (unlocked.isPresent()) {
+                UnlockPlayStreamResolver.ResolvedStream stream = unlocked.get();
+                fetches.add(new VideoFetch(stream.stream().toString(), stream.stream(), stream.referer()));
+                continue;
+            }
+            publish(id, SourceExecutionProgress.expanding(url));
             YtDlpShareVideos.ExpandResult expanded = ytdlp.expand(page);
             if (expanded.truncated()) {
                 String note = "列表超过 " + YtDlpShareVideos.MAX_PLAYLIST_ITEMS + " 条，已截断（共解析到 "
@@ -173,10 +219,45 @@ public class SourceExecutionJobs {
                 error[0] = error[0] == null ? note : error[0] + " " + note;
             }
             for (YtDlpShareVideos.PlaylistEntry entry : expanded.entries()) {
-                fetches.add(new VideoFetch(entry.address(), entry.page()));
+                fetches.add(new VideoFetch(entry.address(), entry.page(), null));
             }
         }
         return distinctByAddress(fetches);
+    }
+
+    private void publish(UUID id, SourceExecutionProgress snapshot) {
+        SourceExecutionProgress previous = progress.put(id, snapshot);
+        if (!shouldLogProgress(previous, snapshot)) return;
+        log.info(
+                "source {} [{}] {}/{} {}% {} {}",
+                id,
+                snapshot.phase(),
+                snapshot.doneCount(),
+                snapshot.totalCount(),
+                snapshot.percent() == null ? "-" : String.format(Locale.ROOT, "%.1f", snapshot.percent()),
+                snapshot.speed().isBlank() ? "-" : snapshot.speed(),
+                shortAddress(snapshot.currentAddress()));
+    }
+
+    private static boolean shouldLogProgress(SourceExecutionProgress previous, SourceExecutionProgress next) {
+        if (previous == null) return true;
+        if (!previous.phase().equals(next.phase())) return true;
+        if (previous.doneCount() != next.doneCount()) return true;
+        if (!previous.currentAddress().equals(next.currentAddress())) return true;
+        double before = previous.percent() == null ? -1 : previous.percent();
+        double after = next.percent() == null ? -1 : next.percent();
+        return Math.floor(before) != Math.floor(after);
+    }
+
+    private static String shortAddress(String address) {
+        if (address == null || address.isBlank()) return "";
+        return address.length() > 96 ? address.substring(0, 96) + "…" : address;
+    }
+
+    private static boolean looksLikeM3u8(URI page) {
+        String path = page.getPath();
+        if (path == null) return false;
+        return path.toLowerCase(Locale.ROOT).endsWith(".m3u8");
     }
 
     private static String missedError(String existing, List<String> missed) {
@@ -194,5 +275,5 @@ public class SourceExecutionJobs {
         return result;
     }
 
-    private record VideoFetch(String address, URI page) {}
+    private record VideoFetch(String address, URI page, URI referer) {}
 }

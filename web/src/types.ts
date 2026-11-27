@@ -34,6 +34,17 @@ export interface OnlyOfficeInstance {
   destroyEditor(): void;
 }
 
+export interface SourceProgress {
+  phase: string;
+  doneCount: number;
+  totalCount: number;
+  currentAddress: string;
+  percent: number | null;
+  speed: string;
+  eta: string;
+  message: string;
+}
+
 export interface SourceItem {
   id: string;
   name: string;
@@ -48,6 +59,7 @@ export interface SourceItem {
   lastImportedCount: number;
   lastError: string;
   running: boolean;
+  progress?: SourceProgress | null;
 }
 
 export interface AccountItem {

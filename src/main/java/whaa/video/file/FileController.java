@@ -166,9 +166,13 @@ public class FileController {
                     : asset.endsWith(".jpg")
                             ? MediaType.IMAGE_JPEG
                             : MediaType.parseMediaType("video/mp2t");
-            CacheControl cache = asset.endsWith(".jpg")
-                    ? CacheControl.maxAge(Duration.ofDays(7)).cachePrivate()
-                    : CacheControl.noCache().cachePrivate();
+            // TS segments are immutable per ingest; allow short private cache so the
+            // player can refill the forward buffer at full network speed on retries/seeks.
+            CacheControl cache = asset.endsWith(".ts")
+                    ? CacheControl.maxAge(Duration.ofHours(6)).cachePrivate()
+                    : asset.endsWith(".jpg")
+                            ? CacheControl.maxAge(Duration.ofDays(7)).cachePrivate()
+                            : CacheControl.noCache().cachePrivate();
             byte[] body;
             if ("poster.jpg".equals(asset)) {
                 // ensurePoster reads an existing object or builds one from the original.

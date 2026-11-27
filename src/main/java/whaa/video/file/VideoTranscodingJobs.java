@@ -278,7 +278,7 @@ public class VideoTranscodingJobs {
                         "-b:a",
                         "128k",
                         "-hls_time",
-                        "6",
+                        "4",
                         "-hls_playlist_type",
                         "vod",
                         "-hls_flags",
