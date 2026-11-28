@@ -25,15 +25,27 @@ Android 的主 manifest 打开了 `usesCleartextTraffic`，所以 release 包也
 
 在 `mobile` 目录执行：
 
+```sh
+./build-apk.sh
+```
+
+Windows 也可用：
+
 ```powershell
 .\build-apk.ps1
 ```
 
-脚本会探测本机局域网 IP（优先以太网 / Wi-Fi 的 DHCP 地址），并以  
+脚本会探测本机局域网 IP（优先以太网 / Wi-Fi），并以  
 `--dart-define=WHAA_API_BASE_URL=http://<本机IP>:8080` 打 release 包。产物在  
 `build/app/outputs/flutter-apk/app-release.apk`。手机首次安装、且尚未改过服务器设置时，就会请求这个地址。
 
 也可手动指定：
+
+```sh
+./build-apk.sh --host 192.168.1.10
+./build-apk.sh --port 8080
+./build-apk.sh --api-base-url http://192.168.1.10:8080
+```
 
 ```powershell
 .\build-apk.ps1 -ServerHost 192.168.1.10

@@ -44,5 +44,8 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Isolated Gradle home used by build-apk.sh (symlinks into ~/.gradle)
+.gradle-build-home/
+
 # Widget Preview related
 .widget_preview/
