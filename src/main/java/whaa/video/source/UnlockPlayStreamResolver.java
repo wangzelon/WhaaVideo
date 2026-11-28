@@ -44,6 +44,13 @@ public class UnlockPlayStreamResolver {
     private static final Pattern COUNT_PHP_LITERAL =
             Pattern.compile("/static/count\\.php", Pattern.CASE_INSENSITIVE);
 
+    private static final Pattern HTML_TITLE = Pattern.compile(
+            "<title[^>]*>(.*?)</title>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+
+    private static final Pattern PANEL_TITLE = Pattern.compile(
+            "<div[^>]*class=\"[^\"]*stui-pannel__head[^\"]*\"[^>]*>\\s*<h3[^>]*class=\"[^\"]*title[^\"]*\"[^>]*>(.*?)</h3>",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+
     private final HttpClient http;
     private final ObjectMapper json;
 
@@ -77,7 +84,7 @@ public class UnlockPlayStreamResolver {
             if (params == null) return Optional.empty();
             URI stream = requestStream(page, params);
             if (stream == null) return Optional.empty();
-            return Optional.of(new ResolvedStream(stream, page));
+            return Optional.of(new ResolvedStream(stream, page, parsePageTitle(html)));
         } catch (Exception ex) {
             log.debug("Unlock play resolve failed for {}: {}", page, ex.toString());
             return Optional.empty();
@@ -93,6 +100,42 @@ public class UnlockPlayStreamResolver {
         Matcher matcher = UNLOCK_VARS.matcher(html);
         if (!matcher.find()) return null;
         return new UnlockParams(matcher.group(1), matcher.group(2), matcher.group(3), matcher.group(4));
+    }
+
+    /**
+     * Page display name for ingest: prefer MacCMS panel {@code h3.title}, else {@code <title>}
+     * with a trailing site brand ({@code " - site"}) stripped.
+     */
+    static String parsePageTitle(String html) {
+        if (html == null || html.isBlank()) return "";
+        Matcher panel = PANEL_TITLE.matcher(html);
+        if (panel.find()) {
+            String fromPanel = cleanTitleText(panel.group(1));
+            if (!fromPanel.isBlank()) return fromPanel;
+        }
+        Matcher title = HTML_TITLE.matcher(html);
+        if (!title.find()) return "";
+        String raw = cleanTitleText(title.group(1));
+        if (raw.isBlank()) return "";
+        int sep = raw.lastIndexOf(" - ");
+        if (sep > 0) {
+            String withoutSite = raw.substring(0, sep).trim();
+            if (!withoutSite.isBlank()) return withoutSite;
+        }
+        return raw;
+    }
+
+    private static String cleanTitleText(String raw) {
+        if (raw == null) return "";
+        String text = raw.replaceAll("(?is)<[^>]+>", " ");
+        text = text.replace("&nbsp;", " ")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&apos;", "'");
+        return text.replaceAll("\\s+", " ").trim();
     }
 
     private String fetchHtml(URI page) throws Exception {
@@ -174,5 +217,5 @@ public class UnlockPlayStreamResolver {
 
     record UnlockParams(String aid, String asid, String anid, String ak) {}
 
-    public record ResolvedStream(URI stream, URI referer) {}
+    public record ResolvedStream(URI stream, URI referer, String pageTitle) {}
 }

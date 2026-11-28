@@ -152,10 +152,18 @@ public class YtDlpShareVideos {
             if (bytes.length == 0) throw new IOException("yt-dlp 下载结果为空：" + canonicalAddress(page));
             String ext = extensionOf(media.getFileName().toString());
             if (ext.isBlank()) ext = "mp4";
-            return new DownloadedVideo(sanitizeFileName(title) + "." + ext, bytes);
+            return new DownloadedVideo(fileNameFromTitle(title, ext), bytes);
         } finally {
             deleteTree(work);
         }
+    }
+
+    /** Builds an ingest file name from a display title and media extension. */
+    public static String fileNameFromTitle(String title, String extension) {
+        String ext = extension == null ? "" : extension.trim().toLowerCase(Locale.ROOT);
+        if (ext.startsWith(".")) ext = ext.substring(1);
+        if (ext.isBlank()) ext = "mp4";
+        return sanitizeFileName(title) + "." + ext;
     }
 
     static LineProgress parseDownloadProgress(String line) {

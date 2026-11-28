@@ -464,10 +464,28 @@ function stopBufferMonitor(): void {
   bufferElement = null;
 }
 
+function destroyPlayer(): void {
+  stopBufferMonitor();
+  hlsPlayer?.destroy();
+  hlsPlayer = null;
+  const element = videoElement.value;
+  if (element) {
+    element.pause();
+    element.removeAttribute("src");
+    element.load();
+  }
+}
+
+function authorizeHlsRequest(input: RequestInfo | URL, init?: RequestInit): Request {
+  const headers = new Headers(init?.headers);
+  headers.set("Authorization", `Bearer ${token.value}`);
+  return new Request(input, { ...init, headers });
+}
+
 async function openPlayback(file: LibraryFile): Promise<void> {
   error.value = "";
   playbackError.value = "";
-  closePlayback();
+  destroyPlayer();
   watchFile.value = file;
   bufferPercent.value = 0;
   bufferLabel.value = "正在加载…";
@@ -486,6 +504,7 @@ async function openPlayback(file: LibraryFile): Promise<void> {
     }
     element.preload = "auto";
     // Prefer filling the forward buffer as fast as the network allows (VOD).
+    // progressive uses FetchLoader — must set Authorization via fetchSetup, not only xhrSetup.
     const player = new HlsLibrary({
       enableWorker: true,
       lowLatencyMode: false,
@@ -506,13 +525,23 @@ async function openPlayback(file: LibraryFile): Promise<void> {
       xhrSetup(xhr) {
         xhr.setRequestHeader("Authorization", `Bearer ${token.value}`);
       },
+      fetchSetup(_context, initParams) {
+        return authorizeHlsRequest(_context.url, initParams);
+      },
     });
     hlsPlayer = player;
     player.on(HlsLibrary.Events.ERROR, (_event, data) => {
-      if (data.fatal) {
-        playbackError.value = "视频播放中断";
-        closePlayback();
+      if (!data.fatal) return;
+      if (data.type === HlsLibrary.ErrorTypes.NETWORK_ERROR) {
+        player.startLoad();
+        return;
       }
+      if (data.type === HlsLibrary.ErrorTypes.MEDIA_ERROR) {
+        player.recoverMediaError();
+        return;
+      }
+      playbackError.value = "视频播放中断";
+      destroyPlayer();
     });
     player.on(HlsLibrary.Events.FRAG_BUFFERED, () => updateBufferUi());
     player.on(HlsLibrary.Events.FRAG_LOADED, () => updateBufferUi());
@@ -527,12 +556,7 @@ async function openPlayback(file: LibraryFile): Promise<void> {
 }
 
 function closePlayback(): void {
-  stopBufferMonitor();
-  hlsPlayer?.destroy();
-  hlsPlayer = null;
-  videoElement.value?.pause();
-  videoElement.value?.removeAttribute("src");
-  videoElement.value?.load();
+  destroyPlayer();
   watchFile.value = null;
   playbackError.value = "";
   showBufferOverlay.value = false;

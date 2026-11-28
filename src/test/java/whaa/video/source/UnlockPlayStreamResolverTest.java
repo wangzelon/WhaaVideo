@@ -29,7 +29,13 @@ class UnlockPlayStreamResolverTest {
     @BeforeEach
     void startServer() throws IOException {
         lastUnlockBody.set(null);
-        pageHtml = unlockPageHtml("294668", "1", "1", "tokensecret");
+        pageHtml = unlockPageHtml(
+                "294668",
+                "1",
+                "1",
+                "tokensecret",
+                "攻略頂美校花母狗這身材我是真喜歡肏到胸晃腿軟 - 黄色仓库-hsck.pw",
+                "攻略頂美校花母狗這身材我是真喜歡肏到胸晃腿軟");
         String stream = "https://cdn.example.com/video/m3u8/2026/11/27/abc/index.m3u8";
         unlockJson = "{\"ok\":true,\"u\":\""
                 + Base64.getEncoder().encodeToString(stream.getBytes(StandardCharsets.UTF_8))
@@ -73,8 +79,8 @@ class UnlockPlayStreamResolverTest {
     @Test
     @DisplayName("从解锁脚本抽出 AID 等字段")
     void parsesUnlockParamsFromScript() {
-        UnlockPlayStreamResolver.UnlockParams params =
-                UnlockPlayStreamResolver.parseUnlockParams(unlockPageHtml("a", "b", "c", "k"));
+        UnlockPlayStreamResolver.UnlockParams params = UnlockPlayStreamResolver.parseUnlockParams(
+                unlockPageHtml("a", "b", "c", "k", "Film - Site", "Film"));
         assertThat(params).isNotNull();
         assertThat(params.aid()).isEqualTo("a");
         assertThat(params.asid()).isEqualTo("b");
@@ -89,6 +95,19 @@ class UnlockPlayStreamResolverTest {
     }
 
     @Test
+    @DisplayName("优先用面板标题，否则用 title 去掉站点后缀")
+    void parsesPageTitleFromHtml() {
+        assertThat(UnlockPlayStreamResolver.parsePageTitle(
+                        unlockPageHtml("a", "b", "c", "k", "Film A - Site", "面板片名")))
+                .isEqualTo("面板片名");
+        assertThat(UnlockPlayStreamResolver.parsePageTitle(
+                        "<html><head><title>只有标题 - 黄色仓库</title></head><body></body></html>"))
+                .isEqualTo("只有标题");
+        assertThat(UnlockPlayStreamResolver.parsePageTitle("<html><body>no title</body></html>"))
+                .isEmpty();
+    }
+
+    @Test
     @DisplayName("模拟点击解锁后拿到 m3u8 并带上原页 referer")
     void resolvesM3u8ThroughUnlockEndpoint() {
         UnlockPlayStreamResolver resolver = new UnlockPlayStreamResolver(new ObjectMapper());
@@ -100,6 +119,7 @@ class UnlockPlayStreamResolverTest {
         assertThat(resolved.get().stream().toString())
                 .isEqualTo("https://cdn.example.com/video/m3u8/2026/11/27/abc/index.m3u8");
         assertThat(resolved.get().referer()).isEqualTo(page);
+        assertThat(resolved.get().pageTitle()).isEqualTo("攻略頂美校花母狗這身材我是真喜歡肏到胸晃腿軟");
         assertThat(lastUnlockBody.get()).contains("id=294668");
         assertThat(lastUnlockBody.get()).contains("tk=tokensecret");
         assertThat(lastUnlockBody.get()).contains("g=1");
@@ -121,9 +141,11 @@ class UnlockPlayStreamResolverTest {
         assertThat(resolver.resolve(base.resolve("/v5/demo.html"))).isEmpty();
     }
 
-    private static String unlockPageHtml(String aid, String asid, String anid, String ak) {
+    private static String unlockPageHtml(
+            String aid, String asid, String anid, String ak, String htmlTitle, String panelTitle) {
         return """
-                <html><body>
+                <html><head><title>%s</title></head><body>
+                <div class="stui-pannel clearfix"><div class="stui-pannel__head clearfix"><h3 class="title">%s</h3></div></div>
                 <button id="go_btn">play</button>
                 <script>
                 (function(){
@@ -135,6 +157,6 @@ class UnlockPlayStreamResolverTest {
                 </script>
                 </body></html>
                 """
-                .formatted(aid, asid, anid, ak);
+                .formatted(htmlTitle, panelTitle, aid, asid, anid, ak);
     }
 }

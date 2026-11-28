@@ -4,18 +4,26 @@ import java.net.URI;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -31,6 +39,9 @@ public class SourceExecutionJobs {
 
     private static final Logger log = LoggerFactory.getLogger(SourceExecutionJobs.class);
 
+    /** Hard cap for per-source parallel downloads. */
+    static final int MAX_PARALLEL_DOWNLOADS = 3;
+
     private final IngestSourceRepository sources;
     private final LibraryFileRepository files;
     private final Originals originals;
@@ -38,6 +49,7 @@ public class SourceExecutionJobs {
     private final YtDlpShareVideos ytdlp;
     private final UnlockPlayStreamResolver unlockPlay;
     private final Executor executor;
+    private final int downloadConcurrency;
     private final Set<UUID> active = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<UUID, SourceExecutionProgress> progress = new ConcurrentHashMap<>();
 
@@ -48,7 +60,8 @@ public class SourceExecutionJobs {
             VideoTranscodingJobs transcoding,
             YtDlpShareVideos ytdlp,
             UnlockPlayStreamResolver unlockPlay,
-            @Qualifier("sourceExecutionExecutor") Executor executor) {
+            @Qualifier("sourceExecutionExecutor") Executor executor,
+            @Value("${whaa.video.source-download-concurrency:3}") int downloadConcurrency) {
         this.sources = sources;
         this.files = files;
         this.originals = originals;
@@ -56,6 +69,7 @@ public class SourceExecutionJobs {
         this.ytdlp = ytdlp;
         this.unlockPlay = unlockPlay;
         this.executor = executor;
+        this.downloadConcurrency = Math.max(1, Math.min(downloadConcurrency, MAX_PARALLEL_DOWNLOADS));
     }
 
     public boolean start(UUID id) {
@@ -105,84 +119,138 @@ public class SourceExecutionJobs {
 
     private void execute(UUID id) {
         AtomicInteger imported = new AtomicInteger();
-        List<String> missed = new ArrayList<>();
-        String[] error = {null};
+        List<String> missed = Collections.synchronizedList(new ArrayList<>());
+        ConcurrentLinkedQueue<String> errors = new ConcurrentLinkedQueue<>();
+        AtomicReference<String> resolveError = new AtomicReference<>();
         IngestSource source = sources.findById(id).orElse(null);
         if (source == null) return;
         source.start(Instant.now());
         sources.save(source);
         publish(id, SourceExecutionProgress.resolving(source.sourceText().trim()));
+        Object ingestLock = new Object();
         try {
-            List<VideoFetch> fetches = videoFetches(id, source, error);
-            if (fetches.isEmpty() && error[0] == null) {
-                error[0] = source.page()
+            String[] expandError = {null};
+            List<VideoFetch> fetches = videoFetches(id, source, expandError);
+            if (expandError[0] != null) resolveError.set(expandError[0]);
+            if (fetches.isEmpty() && resolveError.get() == null) {
+                resolveError.set(source.page()
                         ? "没有解析到可入库的视频：" + source.sourceText().trim()
-                        : "没有可入库的视频地址。";
+                        : "没有可入库的视频地址。");
             }
-            int total = fetches.size();
-            int index = 0;
+            List<VideoFetch> pending = new ArrayList<>();
             for (VideoFetch fetch : fetches) {
-                if (sources.findById(id).isEmpty()) break;
-                if (source.seen(fetch.address())) {
-                    index++;
-                    continue;
-                }
-                final int doneCount = index;
-                publish(id, SourceExecutionProgress.downloading(doneCount, total, fetch.address(), 0.0, "", ""));
+                if (!source.seen(fetch.address())) pending.add(fetch);
+            }
+            int total = pending.size();
+            if (total == 0) {
+                // nothing new to download
+            } else {
+                AtomicInteger completed = new AtomicInteger();
+                int workers = Math.min(downloadConcurrency, total);
+                ExecutorService downloads = Executors.newFixedThreadPool(workers, runnable -> {
+                    Thread thread = new Thread(runnable, "source-download-" + id);
+                    thread.setDaemon(true);
+                    return thread;
+                });
                 try {
-                    YtDlpShareVideos.DownloadedVideo downloaded = ytdlp.download(
-                            fetch.page(),
-                            fetch.referer(),
-                            line -> publish(
-                                    id,
-                                    SourceExecutionProgress.downloading(
-                                            doneCount,
-                                            total,
-                                            fetch.address(),
-                                            line.percent(),
-                                            line.speed(),
-                                            line.eta())));
-                    String name = downloaded.fileName();
-                    if (name.isBlank() || !FileFormats.video(FileFormats.extensionOf(name))) {
-                        missed.add(fetch.address());
-                        String detail = "下载结果不是可入库的视频文件：" + (name.isBlank() ? "(空文件名)" : name);
-                        error[0] = error[0] == null ? detail : error[0] + " " + detail;
-                        index++;
-                        continue;
+                    List<Callable<Void>> tasks = new ArrayList<>(pending.size());
+                    for (VideoFetch fetch : pending) {
+                        tasks.add(() -> {
+                            ingestOne(id, source, fetch, total, completed, imported, missed, errors, ingestLock);
+                            return null;
+                        });
                     }
-                    publish(id, SourceExecutionProgress.importing(doneCount, total, fetch.address()));
-                    String key = UUID.randomUUID().toString();
-                    originals.put(key, downloaded.bytes());
-                    LibraryFile file = files.save(new LibraryFile(
-                            name,
-                            source.directory(),
-                            Instant.now().truncatedTo(ChronoUnit.MICROS),
-                            key));
-                    sources.findById(id).ifPresent(current -> {
-                        current.markIngested(fetch.address());
-                        sources.save(current);
-                    });
-                    if (file.video()) transcoding.queue(file.id());
-                    imported.incrementAndGet();
-                } catch (Exception itemError) {
-                    missed.add(fetch.address());
-                    String detail = itemError.getMessage();
-                    if (detail != null && !detail.isBlank()) {
-                        error[0] = error[0] == null ? detail : error[0] + " " + detail;
+                    downloads.invokeAll(tasks);
+                } catch (InterruptedException interrupted) {
+                    downloads.shutdownNow();
+                    Thread.currentThread().interrupt();
+                    resolveError.set("来源执行被中断");
+                } finally {
+                    downloads.shutdown();
+                    try {
+                        if (!downloads.awaitTermination(1, TimeUnit.MINUTES)) {
+                            downloads.shutdownNow();
+                        }
+                    } catch (InterruptedException interrupted) {
+                        downloads.shutdownNow();
+                        Thread.currentThread().interrupt();
                     }
-                    log.warn("Could not ingest source address {}", fetch.address(), itemError);
                 }
-                index++;
             }
         } catch (Exception ex) {
-            error[0] = ex.getMessage() == null ? "来源执行失败" : ex.getMessage();
+            resolveError.set(ex.getMessage() == null ? "来源执行失败" : ex.getMessage());
         } finally {
-            if (!missed.isEmpty()) error[0] = missedError(error[0], missed);
-            if (error[0] != null && error[0].length() > 2000) error[0] = error[0].substring(0, 2000);
+            String combined = combineErrors(resolveError.get(), errors, missed);
+            final String error =
+                    combined != null && combined.length() > 2000 ? combined.substring(0, 2000) : combined;
             sources.findById(id).ifPresent(current -> {
-                current.finish(Instant.now(), imported.get(), error[0]);
+                current.finish(Instant.now(), imported.get(), error);
                 sources.save(current);
             });
+        }
+    }
+
+    private void ingestOne(
+            UUID id,
+            IngestSource source,
+            VideoFetch fetch,
+            int total,
+            AtomicInteger completed,
+            AtomicInteger imported,
+            List<String> missed,
+            ConcurrentLinkedQueue<String> errors,
+            Object ingestLock) {
+        if (sources.findById(id).isEmpty()) return;
+        int doneCount = completed.get();
+        publish(id, SourceExecutionProgress.downloading(doneCount, total, fetch.address(), 0.0, "", ""));
+        try {
+            YtDlpShareVideos.DownloadedVideo downloaded = ytdlp.download(
+                    fetch.page(),
+                    fetch.referer(),
+                    line -> publish(
+                            id,
+                            SourceExecutionProgress.downloading(
+                                    completed.get(),
+                                    total,
+                                    fetch.address(),
+                                    line.percent(),
+                                    line.speed(),
+                                    line.eta())));
+            String name = downloaded.fileName();
+            if (fetch.pageTitle() != null && !fetch.pageTitle().isBlank()) {
+                String ext = FileFormats.extensionOf(name);
+                name = YtDlpShareVideos.fileNameFromTitle(fetch.pageTitle(), ext);
+            }
+            if (name.isBlank() || !FileFormats.video(FileFormats.extensionOf(name))) {
+                missed.add(fetch.address());
+                String detail = "下载结果不是可入库的视频文件：" + (name.isBlank() ? "(空文件名)" : name);
+                errors.add(detail);
+                return;
+            }
+            publish(id, SourceExecutionProgress.importing(completed.get(), total, fetch.address()));
+            String key = UUID.randomUUID().toString();
+            originals.put(key, downloaded.bytes());
+            LibraryFile file;
+            synchronized (ingestLock) {
+                file = files.save(new LibraryFile(
+                        name,
+                        source.directory(),
+                        Instant.now().truncatedTo(ChronoUnit.MICROS),
+                        key));
+                sources.findById(id).ifPresent(current -> {
+                    current.markIngested(fetch.address());
+                    sources.save(current);
+                });
+            }
+            if (file.video()) transcoding.queue(file.id());
+            imported.incrementAndGet();
+        } catch (Exception itemError) {
+            missed.add(fetch.address());
+            String detail = itemError.getMessage();
+            if (detail != null && !detail.isBlank()) errors.add(detail);
+            log.warn("Could not ingest source address {}", fetch.address(), itemError);
+        } finally {
+            completed.incrementAndGet();
         }
     }
 
@@ -202,13 +270,17 @@ public class SourceExecutionJobs {
             URI page = URI.create(url);
             publish(id, SourceExecutionProgress.resolving(url));
             if (looksLikeM3u8(page)) {
-                fetches.add(new VideoFetch(url, page, null));
+                fetches.add(new VideoFetch(url, page, null, null));
                 continue;
             }
             var unlocked = unlockPlay.resolve(page);
             if (unlocked.isPresent()) {
                 UnlockPlayStreamResolver.ResolvedStream stream = unlocked.get();
-                fetches.add(new VideoFetch(stream.stream().toString(), stream.stream(), stream.referer()));
+                fetches.add(new VideoFetch(
+                        stream.stream().toString(),
+                        stream.stream(),
+                        stream.referer(),
+                        stream.pageTitle()));
                 continue;
             }
             publish(id, SourceExecutionProgress.expanding(url));
@@ -219,7 +291,7 @@ public class SourceExecutionJobs {
                 error[0] = error[0] == null ? note : error[0] + " " + note;
             }
             for (YtDlpShareVideos.PlaylistEntry entry : expanded.entries()) {
-                fetches.add(new VideoFetch(entry.address(), entry.page(), null));
+                fetches.add(new VideoFetch(entry.address(), entry.page(), null, null));
             }
         }
         return distinctByAddress(fetches);
@@ -260,10 +332,21 @@ public class SourceExecutionJobs {
         return path.toLowerCase(Locale.ROOT).endsWith(".m3u8");
     }
 
-    private static String missedError(String existing, List<String> missed) {
-        String summary = missed.size() + " 个地址未能入库：" + String.join("，", missed);
-        String combined = existing == null ? summary : existing + " " + summary;
-        return combined.length() > 2000 ? combined.substring(0, 2000) : combined;
+    private static String combineErrors(
+            String resolveError, ConcurrentLinkedQueue<String> errors, List<String> missed) {
+        StringBuilder out = new StringBuilder();
+        if (resolveError != null && !resolveError.isBlank()) out.append(resolveError);
+        for (String detail : errors) {
+            if (detail == null || detail.isBlank()) continue;
+            if (out.length() > 0) out.append(' ');
+            out.append(detail);
+        }
+        if (!missed.isEmpty()) {
+            String summary = missed.size() + " 个地址未能入库：" + String.join("，", missed);
+            if (out.length() > 0) out.append(' ');
+            out.append(summary);
+        }
+        return out.length() == 0 ? null : out.toString();
     }
 
     private static List<VideoFetch> distinctByAddress(List<VideoFetch> fetches) {
@@ -275,5 +358,5 @@ public class SourceExecutionJobs {
         return result;
     }
 
-    private record VideoFetch(String address, URI page, URI referer) {}
+    private record VideoFetch(String address, URI page, URI referer, String pageTitle) {}
 }
