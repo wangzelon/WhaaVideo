@@ -4,7 +4,7 @@ import AppModal from "../components/AppModal.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import DirectoryPicker from "../components/DirectoryPicker.vue";
 import { ApiError, api } from "../api";
-import type { SourceItem, SourceProgress } from "../types";
+import type { SourceDownloadProgress, SourceItem, SourceProgress } from "../types";
 
 const emit = defineEmits<{ notice: [message: string] }>();
 
@@ -142,18 +142,22 @@ function schedule(): void {
   }, 2000);
 }
 
-function progressPercent(progress: SourceProgress | null | undefined): number {
+function progressPercent(
+  progress: SourceProgress | SourceDownloadProgress | null | undefined,
+): number {
   if (!progress) return 0;
   if (typeof progress.percent === "number" && Number.isFinite(progress.percent)) {
     return Math.max(0, Math.min(100, progress.percent));
   }
-  if (progress.totalCount > 0) {
+  if ("doneCount" in progress && progress.totalCount > 0) {
     return Math.max(0, Math.min(100, (progress.doneCount / progress.totalCount) * 100));
   }
   return 0;
 }
 
-function progressLabel(progress: SourceProgress | null | undefined): string {
+function progressLabel(
+  progress: SourceProgress | SourceDownloadProgress | null | undefined,
+): string {
   if (!progress) return "执行中";
   const parts: string[] = [];
   if (progress.message) parts.push(progress.message);
@@ -163,6 +167,10 @@ function progressLabel(progress: SourceProgress | null | undefined): string {
   if (progress.speed) parts.push(progress.speed);
   if (progress.eta) parts.push(`剩余 ${progress.eta}`);
   return parts.join(" · ") || "执行中";
+}
+
+function activeDownloads(progress: SourceProgress | null | undefined): SourceDownloadProgress[] {
+  return progress?.downloads?.length ? progress.downloads : [];
 }
 
 function shortUrl(value: string): string {
@@ -338,24 +346,60 @@ void loadCookies();
                 <div v-if="source.running" class="source-progress">
                   <div class="source-progress-meta">
                     <span class="badge warn">执行中</span>
-                    <span class="muted small">{{ progressLabel(source.progress) }}</span>
+                    <span
+                      v-if="!activeDownloads(source.progress).length"
+                      class="muted small"
+                    >{{ progressLabel(source.progress) }}</span>
+                    <span
+                      v-else-if="source.progress?.totalCount"
+                      class="muted small"
+                    >{{ source.progress.doneCount }}/{{ source.progress.totalCount }}</span>
                   </div>
-                  <div
-                    class="progress-track"
-                    :title="source.progress?.currentAddress || '执行中'"
-                  >
+                  <template v-if="activeDownloads(source.progress).length">
                     <div
-                      class="progress-fill"
-                      :style="{ width: `${progressPercent(source.progress)}%` }"
-                    ></div>
-                  </div>
-                  <div
-                    v-if="source.progress?.currentAddress"
-                    class="muted small source-progress-url"
-                    :title="source.progress.currentAddress"
-                  >
-                    {{ shortUrl(source.progress.currentAddress) }}
-                  </div>
+                      v-for="lane in activeDownloads(source.progress)"
+                      :key="lane.index"
+                      class="source-progress-lane"
+                    >
+                      <div class="source-progress-meta">
+                        <span class="muted small">{{ progressLabel(lane) }}</span>
+                      </div>
+                      <div
+                        class="progress-track"
+                        :title="lane.currentAddress || '执行中'"
+                      >
+                        <div
+                          class="progress-fill"
+                          :style="{ width: `${progressPercent(lane)}%` }"
+                        ></div>
+                      </div>
+                      <div
+                        v-if="lane.currentAddress"
+                        class="muted small source-progress-url"
+                        :title="lane.currentAddress"
+                      >
+                        {{ shortUrl(lane.currentAddress) }}
+                      </div>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <div
+                      class="progress-track"
+                      :title="source.progress?.currentAddress || '执行中'"
+                    >
+                      <div
+                        class="progress-fill"
+                        :style="{ width: `${progressPercent(source.progress)}%` }"
+                      ></div>
+                    </div>
+                    <div
+                      v-if="source.progress?.currentAddress"
+                      class="muted small source-progress-url"
+                      :title="source.progress.currentAddress"
+                    >
+                      {{ shortUrl(source.progress.currentAddress) }}
+                    </div>
+                  </template>
                 </div>
                 <span v-else-if="source.lastError" class="badge danger" :title="source.lastError">
                   有地址没拿到
@@ -504,18 +548,45 @@ void loadCookies();
         {{ resultTarget.running ? "执行中" : resultTarget.lastFinishedAt ? "上次执行已结束" : "还没执行过" }}
       </p>
       <div v-if="resultTarget.running && resultTarget.progress" class="source-progress">
-        <div class="source-progress-meta">
-          <span class="muted small">{{ progressLabel(resultTarget.progress) }}</span>
-        </div>
-        <div class="progress-track">
+        <template v-if="activeDownloads(resultTarget.progress).length">
+          <div class="source-progress-meta">
+            <span class="muted small">
+              {{ resultTarget.progress.message || `下载中 ${resultTarget.progress.doneCount}/${resultTarget.progress.totalCount}` }}
+            </span>
+          </div>
           <div
-            class="progress-fill"
-            :style="{ width: `${progressPercent(resultTarget.progress)}%` }"
-          ></div>
-        </div>
-        <p v-if="resultTarget.progress.currentAddress" class="muted small">
-          {{ resultTarget.progress.currentAddress }}
-        </p>
+            v-for="lane in activeDownloads(resultTarget.progress)"
+            :key="lane.index"
+            class="source-progress-lane"
+          >
+            <div class="source-progress-meta">
+              <span class="muted small">{{ progressLabel(lane) }}</span>
+            </div>
+            <div class="progress-track">
+              <div
+                class="progress-fill"
+                :style="{ width: `${progressPercent(lane)}%` }"
+              ></div>
+            </div>
+            <p v-if="lane.currentAddress" class="muted small">
+              {{ lane.currentAddress }}
+            </p>
+          </div>
+        </template>
+        <template v-else>
+          <div class="source-progress-meta">
+            <span class="muted small">{{ progressLabel(resultTarget.progress) }}</span>
+          </div>
+          <div class="progress-track">
+            <div
+              class="progress-fill"
+              :style="{ width: `${progressPercent(resultTarget.progress)}%` }"
+            ></div>
+          </div>
+          <p v-if="resultTarget.progress.currentAddress" class="muted small">
+            {{ resultTarget.progress.currentAddress }}
+          </p>
+        </template>
       </div>
       <p><strong>开始：</strong>{{ formatTime(resultTarget.lastStartedAt) }}</p>
       <p><strong>结束：</strong>{{ formatTime(resultTarget.lastFinishedAt) }}</p>

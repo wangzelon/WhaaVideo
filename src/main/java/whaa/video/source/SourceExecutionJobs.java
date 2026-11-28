@@ -33,7 +33,6 @@ import whaa.video.file.LibraryFile;
 import whaa.video.file.LibraryFileRepository;
 import whaa.video.file.Originals;
 import whaa.video.file.VideoTranscodingJobs;
-
 @Component
 public class SourceExecutionJobs {
 
@@ -126,11 +125,13 @@ public class SourceExecutionJobs {
         if (source == null) return;
         source.start(Instant.now());
         sources.save(source);
-        publish(id, SourceExecutionProgress.resolving(source.sourceText().trim()));
+        SourceExecutionProgress state = progress.computeIfAbsent(id, ignored -> new SourceExecutionProgress());
+        state.resolving(source.sourceText().trim());
+        logProgress(id, state);
         Object ingestLock = new Object();
         try {
             String[] expandError = {null};
-            List<VideoFetch> fetches = videoFetches(id, source, expandError);
+            List<VideoFetch> fetches = videoFetches(id, source, state, expandError);
             if (expandError[0] != null) resolveError.set(expandError[0]);
             if (fetches.isEmpty() && resolveError.get() == null) {
                 resolveError.set(source.page()
@@ -146,6 +147,8 @@ public class SourceExecutionJobs {
                 // nothing new to download
             } else {
                 AtomicInteger completed = new AtomicInteger();
+                state.beginDownloads(total);
+                logProgress(id, state);
                 int workers = Math.min(downloadConcurrency, total);
                 ExecutorService downloads = Executors.newFixedThreadPool(workers, runnable -> {
                     Thread thread = new Thread(runnable, "source-download-" + id);
@@ -154,9 +157,21 @@ public class SourceExecutionJobs {
                 });
                 try {
                     List<Callable<Void>> tasks = new ArrayList<>(pending.size());
-                    for (VideoFetch fetch : pending) {
+                    for (int i = 0; i < pending.size(); i++) {
+                        VideoFetch fetch = pending.get(i);
+                        int itemIndex = i + 1;
                         tasks.add(() -> {
-                            ingestOne(id, source, fetch, total, completed, imported, missed, errors, ingestLock);
+                            ingestOne(
+                                    id,
+                                    source,
+                                    fetch,
+                                    itemIndex,
+                                    completed,
+                                    imported,
+                                    missed,
+                                    errors,
+                                    ingestLock,
+                                    state);
                             return null;
                         });
                     }
@@ -194,28 +209,28 @@ public class SourceExecutionJobs {
             UUID id,
             IngestSource source,
             VideoFetch fetch,
-            int total,
+            int itemIndex,
             AtomicInteger completed,
             AtomicInteger imported,
             List<String> missed,
             ConcurrentLinkedQueue<String> errors,
-            Object ingestLock) {
+            Object ingestLock,
+            SourceExecutionProgress state) {
         if (sources.findById(id).isEmpty()) return;
-        int doneCount = completed.get();
-        publish(id, SourceExecutionProgress.downloading(doneCount, total, fetch.address(), 0.0, "", ""));
+        publishLane(id, state, itemIndex, "downloading", fetch.address(), 0.0, "", "");
         try {
             YtDlpShareVideos.DownloadedVideo downloaded = ytdlp.download(
                     fetch.page(),
                     fetch.referer(),
-                    line -> publish(
+                    line -> publishLane(
                             id,
-                            SourceExecutionProgress.downloading(
-                                    completed.get(),
-                                    total,
-                                    fetch.address(),
-                                    line.percent(),
-                                    line.speed(),
-                                    line.eta())));
+                            state,
+                            itemIndex,
+                            "downloading",
+                            fetch.address(),
+                            line.percent(),
+                            line.speed(),
+                            line.eta()));
             String name = downloaded.fileName();
             if (fetch.pageTitle() != null && !fetch.pageTitle().isBlank()) {
                 String ext = FileFormats.extensionOf(name);
@@ -227,7 +242,7 @@ public class SourceExecutionJobs {
                 errors.add(detail);
                 return;
             }
-            publish(id, SourceExecutionProgress.importing(completed.get(), total, fetch.address()));
+            publishLane(id, state, itemIndex, "importing", fetch.address(), 100.0, "", "");
             String key = UUID.randomUUID().toString();
             originals.put(key, downloaded.bytes());
             LibraryFile file;
@@ -250,11 +265,14 @@ public class SourceExecutionJobs {
             if (detail != null && !detail.isBlank()) errors.add(detail);
             log.warn("Could not ingest source address {}", fetch.address(), itemError);
         } finally {
-            completed.incrementAndGet();
+            state.removeDownload(itemIndex);
+            state.setDoneCount(completed.incrementAndGet());
+            logProgress(id, state);
         }
     }
 
-    private List<VideoFetch> videoFetches(UUID id, IngestSource source, String[] error) throws Exception {
+    private List<VideoFetch> videoFetches(
+            UUID id, IngestSource source, SourceExecutionProgress state, String[] error) throws Exception {
         List<String> urls = new ArrayList<>();
         if (source.page()) {
             String address = source.sourceText().trim();
@@ -268,7 +286,8 @@ public class SourceExecutionJobs {
         List<VideoFetch> fetches = new ArrayList<>();
         for (String url : urls) {
             URI page = URI.create(url);
-            publish(id, SourceExecutionProgress.resolving(url));
+            state.resolving(url);
+            logProgress(id, state);
             if (looksLikeM3u8(page)) {
                 fetches.add(new VideoFetch(url, page, null, null));
                 continue;
@@ -283,7 +302,8 @@ public class SourceExecutionJobs {
                         stream.pageTitle()));
                 continue;
             }
-            publish(id, SourceExecutionProgress.expanding(url));
+            state.expanding(url);
+            logProgress(id, state);
             YtDlpShareVideos.ExpandResult expanded = ytdlp.expand(page);
             if (expanded.truncated()) {
                 String note = "列表超过 " + YtDlpShareVideos.MAX_PLAYLIST_ITEMS + " 条，已截断（共解析到 "
@@ -297,33 +317,22 @@ public class SourceExecutionJobs {
         return distinctByAddress(fetches);
     }
 
-    private void publish(UUID id, SourceExecutionProgress snapshot) {
-        SourceExecutionProgress previous = progress.put(id, snapshot);
-        if (!shouldLogProgress(previous, snapshot)) return;
-        log.info(
-                "source {} [{}] {}/{} {}% {} {}",
-                id,
-                snapshot.phase(),
-                snapshot.doneCount(),
-                snapshot.totalCount(),
-                snapshot.percent() == null ? "-" : String.format(Locale.ROOT, "%.1f", snapshot.percent()),
-                snapshot.speed().isBlank() ? "-" : snapshot.speed(),
-                shortAddress(snapshot.currentAddress()));
+    private void publishLane(
+            UUID id,
+            SourceExecutionProgress state,
+            int itemIndex,
+            String lanePhase,
+            String address,
+            Double percent,
+            String speed,
+            String eta) {
+        if (state.putDownload(itemIndex, lanePhase, address, percent, speed, eta)) {
+            logProgress(id, state);
+        }
     }
 
-    private static boolean shouldLogProgress(SourceExecutionProgress previous, SourceExecutionProgress next) {
-        if (previous == null) return true;
-        if (!previous.phase().equals(next.phase())) return true;
-        if (previous.doneCount() != next.doneCount()) return true;
-        if (!previous.currentAddress().equals(next.currentAddress())) return true;
-        double before = previous.percent() == null ? -1 : previous.percent();
-        double after = next.percent() == null ? -1 : next.percent();
-        return Math.floor(before) != Math.floor(after);
-    }
-
-    private static String shortAddress(String address) {
-        if (address == null || address.isBlank()) return "";
-        return address.length() > 96 ? address.substring(0, 96) + "…" : address;
+    private void logProgress(UUID id, SourceExecutionProgress state) {
+        log.info(state.logLine(id));
     }
 
     private static boolean looksLikeM3u8(URI page) {

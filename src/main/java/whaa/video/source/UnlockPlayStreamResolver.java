@@ -47,10 +47,6 @@ public class UnlockPlayStreamResolver {
     private static final Pattern HTML_TITLE = Pattern.compile(
             "<title[^>]*>(.*?)</title>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
-    private static final Pattern PANEL_TITLE = Pattern.compile(
-            "<div[^>]*class=\"[^\"]*stui-pannel__head[^\"]*\"[^>]*>\\s*<h3[^>]*class=\"[^\"]*title[^\"]*\"[^>]*>(.*?)</h3>",
-            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
-
     private final HttpClient http;
     private final ObjectMapper json;
 
@@ -103,16 +99,11 @@ public class UnlockPlayStreamResolver {
     }
 
     /**
-     * Page display name for ingest: prefer MacCMS panel {@code h3.title}, else {@code <title>}
-     * with a trailing site brand ({@code " - site"}) stripped.
+     * Page display name for ingest: the HTML {@code <title>}, with a trailing site brand
+     * ({@code " - site"}) stripped when present.
      */
     static String parsePageTitle(String html) {
         if (html == null || html.isBlank()) return "";
-        Matcher panel = PANEL_TITLE.matcher(html);
-        if (panel.find()) {
-            String fromPanel = cleanTitleText(panel.group(1));
-            if (!fromPanel.isBlank()) return fromPanel;
-        }
         Matcher title = HTML_TITLE.matcher(html);
         if (!title.find()) return "";
         String raw = cleanTitleText(title.group(1));

@@ -34,6 +34,17 @@ export interface OnlyOfficeInstance {
   destroyEditor(): void;
 }
 
+export interface SourceDownloadProgress {
+  index: number;
+  totalCount: number;
+  phase: string;
+  currentAddress: string;
+  percent: number | null;
+  speed: string;
+  eta: string;
+  message: string;
+}
+
 export interface SourceProgress {
   phase: string;
   doneCount: number;
@@ -43,6 +54,7 @@ export interface SourceProgress {
   speed: string;
   eta: string;
   message: string;
+  downloads?: SourceDownloadProgress[];
 }
 
 export interface SourceItem {

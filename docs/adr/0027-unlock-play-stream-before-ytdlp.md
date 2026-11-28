@@ -2,7 +2,7 @@
 
 部分播放页 HTML 不含流地址：倒计时后点「立即播放」，前端 `POST /static/count.php`（带页内 token 与手势字段），响应里 base64 解码得到 m3u8。yt-dlp 对该页 URL 解析不到视频。
 
-来源执行在调用 yt-dlp 之前，若页内脚本匹配该解锁模式，则服务端模拟 POST 拿到 m3u8，再以原页面为 Referer 交给 yt-dlp 下载。入库文件名取自原页 HTML（优先 `stui-pannel__head` 下的标题，否则用 `<title>` 并去掉末尾站点后缀），不用 m3u8 直链上的无意义名。不匹配或解锁失败时仍走原有 yt-dlp expand/download。这是对 `0023` / `0025`「一律 yt-dlp」的有限例外；站点改版导致特征失效时会自然回退，不单独维护域名白名单。
+来源执行在调用 yt-dlp 之前，若页内脚本匹配该解锁模式，则服务端模拟 POST 拿到 m3u8，再以原页面为 Referer 交给 yt-dlp 下载。入库文件名取自原页 HTML 的 `<title>`（去掉末尾站点后缀，如 `片名 - 站名`），不用 m3u8 直链上的无意义名，也不用页面里「目录」等面板区块标题。不匹配或解锁失败时仍走原有 yt-dlp expand/download。这是对 `0023` / `0025`「一律 yt-dlp」的有限例外；站点改版导致特征失效时会自然回退，不单独维护域名白名单。
 
 ## Considered Options
 

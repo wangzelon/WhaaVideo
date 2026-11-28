@@ -95,13 +95,15 @@ class UnlockPlayStreamResolverTest {
     }
 
     @Test
-    @DisplayName("优先用面板标题，否则用 title 去掉站点后缀")
-    void parsesPageTitleFromHtml() {
+    @DisplayName("用 HTML title 去掉站点后缀作为片名，不看面板区块标题")
+    void parsesPageTitleFromHtmlTitle() {
         assertThat(UnlockPlayStreamResolver.parsePageTitle(
                         unlockPageHtml("a", "b", "c", "k", "Film A - Site", "面板片名")))
-                .isEqualTo("面板片名");
+                .isEqualTo("Film A");
         assertThat(UnlockPlayStreamResolver.parsePageTitle(
-                        "<html><head><title>只有标题 - 黄色仓库</title></head><body></body></html>"))
+                        "<html><head><title>只有标题 - 黄色仓库</title></head><body>"
+                                + "<div class=\"stui-pannel__head\"><h3 class=\"title\">目录</h3></div>"
+                                + "</body></html>"))
                 .isEqualTo("只有标题");
         assertThat(UnlockPlayStreamResolver.parsePageTitle("<html><body>no title</body></html>"))
                 .isEmpty();
@@ -145,6 +147,7 @@ class UnlockPlayStreamResolverTest {
             String aid, String asid, String anid, String ak, String htmlTitle, String panelTitle) {
         return """
                 <html><head><title>%s</title></head><body>
+                <div class="stui-pannel clearfix"><div class="stui-pannel__head clearfix"><h3 class="title">目录</h3></div></div>
                 <div class="stui-pannel clearfix"><div class="stui-pannel__head clearfix"><h3 class="title">%s</h3></div></div>
                 <button id="go_btn">play</button>
                 <script>
@@ -157,6 +160,6 @@ class UnlockPlayStreamResolverTest {
                 </script>
                 </body></html>
                 """
-                .formatted(htmlTitle, panelTitle, aid, asid, anid, ak);
+                .formatted(htmlTitle, panelTitle, aid, asid, anid, ak); // panel titles ignored for filename
     }
 }
