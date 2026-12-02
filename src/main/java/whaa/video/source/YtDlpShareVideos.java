@@ -7,9 +7,12 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -28,8 +31,10 @@ import org.springframework.stereotype.Component;
 /**
  * Resolves and downloads videos through the system {@code yt-dlp} binary. Single videos and
  * playlists both go through {@link #expand}; each entry is then downloaded with
- * {@code --no-playlist}. Optional Netscape cookies from {@link YtDlpCookies} cover login walls.
- * Paywalls and DRM remain out of scope.
+ * {@code --no-playlist}. Downloads land in a stable work directory under
+ * {@code whaa.video.ytdlp-download-dir} with {@code --continue} so interrupted runs can resume.
+ * Optional Netscape cookies from {@link YtDlpCookies} cover login walls. Paywalls and DRM remain
+ * out of scope.
  */
 @Component
 public class YtDlpShareVideos {
@@ -44,20 +49,32 @@ public class YtDlpShareVideos {
     private final String ytdlp;
     private final YtDlpCookies cookies;
     private final Duration downloadTimeout;
+    private final Path downloadDir;
 
-    /** Test helper: default 120-minute download timeout. */
+    /** Test helper: default 120-minute download timeout and a sibling downloads directory. */
     public YtDlpShareVideos(String ytdlp, YtDlpCookies cookies) {
-        this(ytdlp, cookies, 120L);
+        this(ytdlp, cookies, 120L, Path.of("data", "ytdlp-downloads"));
+    }
+
+    /** Test helper with an explicit download cache directory. */
+    public YtDlpShareVideos(String ytdlp, YtDlpCookies cookies, Path downloadDir) {
+        this(ytdlp, cookies, 120L, downloadDir);
     }
 
     @Autowired
     public YtDlpShareVideos(
             @Value("${whaa.video.ytdlp-path:yt-dlp}") String ytdlp,
             YtDlpCookies cookies,
-            @Value("${whaa.video.ytdlp-download-timeout-minutes:120}") long downloadTimeoutMinutes) {
+            @Value("${whaa.video.ytdlp-download-timeout-minutes:120}") long downloadTimeoutMinutes,
+            @Value("${whaa.video.ytdlp-download-dir:data/ytdlp-downloads}") String downloadDir) {
+        this(ytdlp, cookies, downloadTimeoutMinutes, Path.of(downloadDir));
+    }
+
+    private YtDlpShareVideos(String ytdlp, YtDlpCookies cookies, long downloadTimeoutMinutes, Path downloadDir) {
         this.ytdlp = ytdlp;
         this.cookies = cookies;
         this.downloadTimeout = Duration.ofMinutes(Math.max(1, downloadTimeoutMinutes));
+        this.downloadDir = downloadDir.toAbsolutePath().normalize();
     }
 
     public String canonicalAddress(URI page) {
@@ -111,51 +128,68 @@ public class YtDlpShareVideos {
         return download(page, referer, null);
     }
 
+    /**
+     * Downloads to a stable work directory so a later retry can resume with {@code --continue}.
+     * On failure the directory is left in place; call {@link #deleteWork(Path)} after a successful
+     * ingest.
+     */
     public DownloadedVideo download(URI page, URI referer, Consumer<LineProgress> onProgress)
             throws Exception {
-        Path work = Files.createTempDirectory("whaa-ytdlp-");
-        try {
-            Path outputTemplate = work.resolve("media.%(ext)s");
-            Path logFile = work.resolve("ytdlp.log");
-            List<String> command = new ArrayList<>();
-            command.add(ytdlp);
-            command.add("--no-playlist");
-            command.add("--no-warnings");
-            command.add("--newline");
-            command.add("--progress");
-            appendCookies(command);
-            appendReferer(command, referer);
-            command.add("-f");
-            command.add("bv*+ba/b/best");
-            command.add("--merge-output-format");
-            command.add("mp4");
-            // Xiaohongshu etc. often yield fMP4 (.m4s); remux so ingest accepts a real video container.
-            command.add("--remux-video");
-            command.add("mp4");
-            command.add("-o");
-            command.add(outputTemplate.toString());
-            command.add("--print");
-            command.add("after_move:%(title)s");
-            command.add("--print");
-            command.add("after_move:%(filepath)s");
-            command.add(page.toString());
-            int code = run(command, work, logFile, downloadTimeout, line -> {
-                LineProgress parsed = parseDownloadProgress(line);
-                if (parsed != null && onProgress != null) onProgress.accept(parsed);
-            });
-            String log = Files.exists(logFile) ? Files.readString(logFile, StandardCharsets.UTF_8) : "";
-            if (code != 0) throw new IOException(friendlyError(log, page, cookies.present()));
-            Path media = findMedia(work);
-            if (media == null) throw new IOException(friendlyError(log, page, cookies.present()));
-            String title = titleFromLog(log, media);
-            byte[] bytes = Files.readAllBytes(media);
-            if (bytes.length == 0) throw new IOException("yt-dlp 下载结果为空：" + canonicalAddress(page));
-            String ext = extensionOf(media.getFileName().toString());
-            if (ext.isBlank()) ext = "mp4";
-            return new DownloadedVideo(fileNameFromTitle(title, ext), bytes);
-        } finally {
-            deleteTree(work);
-        }
+        Path work = workDirFor(page);
+        Files.createDirectories(work);
+        Path outputTemplate = work.resolve("media.%(ext)s");
+        Path logFile = work.resolve("ytdlp.log");
+        List<String> command = new ArrayList<>();
+        command.add(ytdlp);
+        command.add("--no-playlist");
+        command.add("--no-warnings");
+        command.add("--newline");
+        command.add("--progress");
+        command.add("--continue");
+        appendCookies(command);
+        appendReferer(command, referer);
+        command.add("-f");
+        command.add("bv*+ba/b/best");
+        command.add("--merge-output-format");
+        command.add("mp4");
+        // Xiaohongshu etc. often yield fMP4 (.m4s); remux so ingest accepts a real video container.
+        command.add("--remux-video");
+        command.add("mp4");
+        command.add("-o");
+        command.add(outputTemplate.toString());
+        command.add("--print");
+        command.add("after_move:%(title)s");
+        command.add("--print");
+        command.add("after_move:%(filepath)s");
+        command.add(page.toString());
+        int code = run(command, work, logFile, downloadTimeout, line -> {
+            LineProgress parsed = parseDownloadProgress(line);
+            if (parsed != null && onProgress != null) onProgress.accept(parsed);
+        });
+        String log = Files.exists(logFile) ? Files.readString(logFile, StandardCharsets.UTF_8) : "";
+        if (code != 0) throw new IOException(friendlyError(log, page, cookies.present()));
+        Path media = findMedia(work);
+        if (media == null) throw new IOException(friendlyError(log, page, cookies.present()));
+        long size = Files.size(media);
+        if (size <= 0) throw new IOException("yt-dlp 下载结果为空：" + canonicalAddress(page));
+        String title = titleFromLog(log, media);
+        String ext = extensionOf(media.getFileName().toString());
+        if (ext.isBlank()) ext = "mp4";
+        return new DownloadedVideo(fileNameFromTitle(title, ext), media, work);
+    }
+
+    /** Stable per-address work directory under the configured download cache root. */
+    public Path workDirFor(URI page) {
+        return downloadDir.resolve(addressKey(canonicalAddress(page)));
+    }
+
+    /** Removes a finished download work directory after successful ingest. */
+    public void deleteWork(Path workDir) {
+        deleteTree(workDir);
+    }
+
+    Path downloadDir() {
+        return downloadDir;
     }
 
     /** Builds an ingest file name from a display title and media extension. */
@@ -356,10 +390,30 @@ public class YtDlpShareVideos {
                         return name.startsWith("media.")
                                 && !name.endsWith(".log")
                                 && !name.endsWith(".json")
-                                && !name.endsWith(".description");
+                                && !name.endsWith(".description")
+                                && !name.endsWith(".part")
+                                && !name.endsWith(".ytdl")
+                                && !name.endsWith(".temp")
+                                && !name.contains(".part.");
                     })
-                    .max(Comparator.comparingLong(path -> path.toFile().length()))
+                    .max(Comparator.comparingLong(path -> {
+                        try {
+                            return Files.size(path);
+                        } catch (IOException ex) {
+                            return 0L;
+                        }
+                    }))
                     .orElse(null);
+        }
+    }
+
+    static String addressKey(String canonicalAddress) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(canonicalAddress.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 not available", ex);
         }
     }
 
@@ -454,7 +508,8 @@ public class YtDlpShareVideos {
 
     public record ExpandResult(List<PlaylistEntry> entries, boolean truncated, int totalFound) {}
 
-    public record DownloadedVideo(String fileName, byte[] bytes) {}
+    /** On-disk download result; caller streams {@link #media()} then {@link #deleteWork(Path)}. */
+    public record DownloadedVideo(String fileName, Path media, Path workDir) {}
 
     public record LineProgress(Double percent, String speed, String eta, String raw) {}
 }

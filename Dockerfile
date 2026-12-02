@@ -40,23 +40,41 @@ RUN --mount=type=cache,target=/root/.m2/repository \
 FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
 
-# 1. 换清华 apt 源并安装 ffmpeg（避免国外源超时）
-RUN sed -i 's@//.*archive.ubuntu.com@//mirrors.tuna.tsinghua.edu.cn@g; s@//security.ubuntu.com@//mirrors.tuna.tsinghua.edu.cn@g' /etc/apt/sources.list && \
+# 1. 换国内 apt 源并安装 ffmpeg（避免国外源超时；清华源对部分出口会 403，改用阿里云）
+RUN set -eux; \
+    if [ -f /etc/apt/sources.list ]; then \
+      sed -i \
+        -e 's|http://archive.ubuntu.com/ubuntu|https://mirrors.aliyun.com/ubuntu|g' \
+        -e 's|https://archive.ubuntu.com/ubuntu|https://mirrors.aliyun.com/ubuntu|g' \
+        -e 's|http://security.ubuntu.com/ubuntu|https://mirrors.aliyun.com/ubuntu|g' \
+        -e 's|https://security.ubuntu.com/ubuntu|https://mirrors.aliyun.com/ubuntu|g' \
+        -e 's|http://mirrors.tuna.tsinghua.edu.cn/ubuntu|https://mirrors.aliyun.com/ubuntu|g' \
+        -e 's|https://mirrors.tuna.tsinghua.edu.cn/ubuntu|https://mirrors.aliyun.com/ubuntu|g' \
+        /etc/apt/sources.list; \
+    fi; \
+    if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
+      sed -i \
+        -e 's|http://archive.ubuntu.com/ubuntu|https://mirrors.aliyun.com/ubuntu|g' \
+        -e 's|https://archive.ubuntu.com/ubuntu|https://mirrors.aliyun.com/ubuntu|g' \
+        -e 's|http://security.ubuntu.com/ubuntu|https://mirrors.aliyun.com/ubuntu|g' \
+        -e 's|https://security.ubuntu.com/ubuntu|https://mirrors.aliyun.com/ubuntu|g' \
+        /etc/apt/sources.list.d/ubuntu.sources; \
+    fi; \
     apt-get -o Acquire::Retries=5 update \
     && apt-get -o Acquire::Retries=5 install --no-install-recommends -y \
         ffmpeg \
         ca-certificates \
         curl \
+        python3 \
+        python3-pip \
+    && pip3 install --no-cache-dir \
+        -i https://mirrors.aliyun.com/pypi/simple/ \
+        --trusted-host mirrors.aliyun.com \
+        yt-dlp \
+    && yt-dlp --version \
     && rm -rf /var/lib/apt/lists/*
 
-# 2. 安装 yt-dlp（走 GitHub 加速镜像，避免直连超时）
-RUN curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 \
-        -o /usr/local/bin/yt-dlp \
-        https://ghproxy.net/https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux \
-    && chmod a+rx /usr/local/bin/yt-dlp \
-    && yt-dlp --version
-
-# 3. 拷贝构建产物
+# 2. 拷贝构建产物
 COPY --from=build /src/target/whaa-video-*.jar /app/app.jar
 
 EXPOSE 8080

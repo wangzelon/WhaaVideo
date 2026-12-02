@@ -21,12 +21,14 @@ class YtDlpShareVideosTest {
     Path temp;
 
     private YtDlpCookies cookies;
+    private Path downloadRoot;
     private YtDlpShareVideos videos;
 
     @BeforeEach
     void setUp() {
         cookies = new YtDlpCookies(temp.resolve("missing-cookies.txt").toString());
-        videos = new YtDlpShareVideos("yt-dlp", cookies);
+        downloadRoot = temp.resolve("ytdlp-downloads");
+        videos = new YtDlpShareVideos("yt-dlp", cookies, downloadRoot);
     }
 
     @Test
@@ -87,7 +89,7 @@ class YtDlpShareVideosTest {
     @DisplayName("假 yt-dlp expand 单视频返回一条")
     void expandSingleVideoThroughFakeBinary() throws Exception {
         Path launcher = FakeYtDlpLaunchers.install();
-        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies);
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies, downloadRoot);
 
         YtDlpShareVideos.ExpandResult result = client.expand(FakeYtDlpLaunchers.sampleSharePage());
 
@@ -107,19 +109,22 @@ class YtDlpShareVideosTest {
                 StandardCharsets.UTF_8);
         YtDlpCookies configured = new YtDlpCookies(cookieFile.toString());
         Path launcher = FakeYtDlpLaunchers.install();
-        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), configured);
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), configured, downloadRoot);
 
         YtDlpShareVideos.DownloadedVideo downloaded = client.download(FakeYtDlpLaunchers.sampleSharePage());
 
         assertThat(configured.present()).isTrue();
         assertThat(downloaded.fileName()).isEqualTo("Fake Share Title.mp4");
+        assertThat(Files.readString(downloaded.media(), StandardCharsets.UTF_8))
+                .isEqualTo("fake-ytdlp-video-bytes");
+        client.deleteWork(downloaded.workDir());
     }
 
     @Test
     @DisplayName("假 yt-dlp expand 播放列表返回多条")
     void expandPlaylistThroughFakeBinary() throws Exception {
         Path launcher = FakeYtDlpLaunchers.install();
-        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies);
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies, downloadRoot);
 
         YtDlpShareVideos.ExpandResult result =
                 client.expand(URI.create("https://www.youtube.com/playlist?list=PLfake"));
@@ -132,7 +137,7 @@ class YtDlpShareVideosTest {
     @DisplayName("假 yt-dlp expand 超过上限会截断")
     void expandTruncatesLargePlaylist() throws Exception {
         Path launcher = FakeYtDlpLaunchers.install();
-        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies);
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies, downloadRoot);
 
         YtDlpShareVideos.ExpandResult result =
                 client.expand(URI.create("https://www.youtube.com/playlist?list=many-items"));
@@ -143,36 +148,67 @@ class YtDlpShareVideosTest {
     }
 
     @Test
-    @DisplayName("假 yt-dlp 能写出视频字节并带上标题文件名")
+    @DisplayName("假 yt-dlp 能写出视频文件并带上标题文件名")
     void downloadsThroughFakeBinary() throws Exception {
         Path launcher = FakeYtDlpLaunchers.install();
-        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies);
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies, downloadRoot);
 
         YtDlpShareVideos.DownloadedVideo downloaded = client.download(FakeYtDlpLaunchers.sampleSharePage());
 
         assertThat(downloaded.fileName()).isEqualTo("Fake Share Title.mp4");
-        assertThat(new String(downloaded.bytes(), StandardCharsets.UTF_8))
+        assertThat(Files.readString(downloaded.media(), StandardCharsets.UTF_8))
                 .isEqualTo("fake-ytdlp-video-bytes");
+        assertThat(downloaded.workDir()).startsWith(downloadRoot.toAbsolutePath().normalize());
+        client.deleteWork(downloaded.workDir());
     }
 
     @Test
     @DisplayName("带 Referer 下载 m3u8 时假 yt-dlp 仍能写出文件")
     void downloadsM3u8WithRefererThroughFakeBinary() throws Exception {
         Path launcher = FakeYtDlpLaunchers.install();
-        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies);
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies, downloadRoot);
 
         YtDlpShareVideos.DownloadedVideo downloaded = client.download(
                 URI.create("https://cdn.example.com/video/index.m3u8"),
                 URI.create("https://play.example.com/v5/1-1-1.html"));
 
         assertThat(downloaded.fileName()).isEqualTo("Fake Share Title.mp4");
-        assertThat(downloaded.bytes()).isNotEmpty();
+        assertThat(Files.size(downloaded.media())).isPositive();
+        client.deleteWork(downloaded.workDir());
+    }
+
+    @Test
+    @DisplayName("同一地址两次下载复用同一工作目录")
+    void reusesStableWorkDirForSameAddress() throws Exception {
+        Path launcher = FakeYtDlpLaunchers.install();
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies, downloadRoot);
+        URI page = FakeYtDlpLaunchers.sampleSharePage();
+
+        YtDlpShareVideos.DownloadedVideo first = client.download(page);
+        YtDlpShareVideos.DownloadedVideo second = client.download(page);
+
+        assertThat(second.workDir()).isEqualTo(first.workDir());
+        assertThat(Files.isDirectory(first.workDir())).isTrue();
+        client.deleteWork(first.workDir());
+        assertThat(Files.exists(first.workDir())).isFalse();
+    }
+
+    @Test
+    @DisplayName("下载失败时保留工作目录供续传")
+    void keepsWorkDirWhenDownloadFails() throws Exception {
+        Path launcher = FakeYtDlpLaunchers.install();
+        YtDlpShareVideos client = new YtDlpShareVideos(launcher.toString(), cookies, downloadRoot);
+        URI page = URI.create("https://example.com/missing-video");
+        Path work = client.workDirFor(page);
+
+        assertThatThrownBy(() -> client.download(page)).isInstanceOf(Exception.class);
+        assertThat(Files.isDirectory(work)).isTrue();
     }
 
     @Test
     @DisplayName("假 yt-dlp 不存在时给出失败信息")
     void missingBinaryFailsClearly() {
-        YtDlpShareVideos client = new YtDlpShareVideos("yt-dlp-does-not-exist-whaa", cookies);
+        YtDlpShareVideos client = new YtDlpShareVideos("yt-dlp-does-not-exist-whaa", cookies, downloadRoot);
         assertThatThrownBy(() -> client.download(FakeYtDlpLaunchers.sampleSharePage()))
                 .isInstanceOf(Exception.class);
     }

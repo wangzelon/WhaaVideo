@@ -25,6 +25,8 @@ public final class FakeYtDlpMain {
             String arg = args[i];
             if ("--flat-playlist".equals(arg) || "--skip-download".equals(arg)) {
                 expand = true;
+            } else if ("--continue".equals(arg) || "-c".equals(arg)) {
+                // resumable downloads; no value
             } else if (("-o".equals(arg) || "--cookies".equals(arg) || "--referer".equals(arg) || "--add-header".equals(arg))
                     && i + 1 < args.length) {
                 if ("-o".equals(arg)) out = args[++i];

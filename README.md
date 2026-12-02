@@ -122,7 +122,7 @@ docker compose exec api ffmpeg -version
 
 ## 构建失败时
 
-`docker compose ... --build` 若卡在 `apt-get` / 下载 `yt-dlp`（exit 100），多半是网络抖动，再执行一次同一条 `--build` 命令即可。
+`docker compose ... --build` 若卡在 `apt-get`（exit 100），多半是网络抖动或镜像源 403，再执行一次即可。api 镜像用阿里云 Ubuntu 源，并用阿里云 PyPI 安装 `yt-dlp`（不再从 GitHub 拉二进制）。
 
 确认当前跑的是新镜像：
 

@@ -26,6 +26,7 @@
 | `FFMPEG_PATH` / `VIDEO_TRANSCODE_TIMEOUT_MINUTES` | 转码用的 ffmpeg 路径和超时 | `ffmpeg` / `1440` |
 | `YTDLP_PATH` | 来源解析用的 yt-dlp 路径（镜像内为 `yt-dlp_linux` 独立包；列表每次最多 100 条） | `yt-dlp` |
 | `YTDLP_COOKIES_PATH` | yt-dlp Netscape Cookie 文件路径（管理员在网页上传；Docker 默认落在 `api-data` 卷） | `/app/data/ytdlp-cookies.txt` |
+| `YTDLP_DOWNLOAD_DIR` | yt-dlp 断点续传缓存目录（Docker 默认落在 `api-data` 卷） | `/app/data/ytdlp-downloads` |
 | `YTDLP_DOWNLOAD_TIMEOUT_MINUTES` | 单条地址 yt-dlp 下载超时（分钟） | `120` |
 | `SOURCE_EXECUTION_CONCURRENCY` | 同时执行的来源数上限（1–32） | `5` |
 | `SOURCE_DOWNLOAD_CONCURRENCY` | 同一来源内并行下载数（1–3） | `3` |

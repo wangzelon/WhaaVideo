@@ -1,6 +1,8 @@
 package whaa.video.source;
 
+import java.io.InputStream;
 import java.net.URI;
+import java.nio.file.Files;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -218,8 +220,9 @@ public class SourceExecutionJobs {
             SourceExecutionProgress state) {
         if (sources.findById(id).isEmpty()) return;
         publishLane(id, state, itemIndex, "downloading", fetch.address(), 0.0, "", "");
+        YtDlpShareVideos.DownloadedVideo downloaded = null;
         try {
-            YtDlpShareVideos.DownloadedVideo downloaded = ytdlp.download(
+            downloaded = ytdlp.download(
                     fetch.page(),
                     fetch.referer(),
                     line -> publishLane(
@@ -240,11 +243,16 @@ public class SourceExecutionJobs {
                 missed.add(fetch.address());
                 String detail = "下载结果不是可入库的视频文件：" + (name.isBlank() ? "(空文件名)" : name);
                 errors.add(detail);
+                ytdlp.deleteWork(downloaded.workDir());
+                downloaded = null;
                 return;
             }
             publishLane(id, state, itemIndex, "importing", fetch.address(), 100.0, "", "");
             String key = UUID.randomUUID().toString();
-            originals.put(key, downloaded.bytes());
+            long size = Files.size(downloaded.media());
+            try (InputStream in = Files.newInputStream(downloaded.media())) {
+                originals.put(key, in, size);
+            }
             LibraryFile file;
             synchronized (ingestLock) {
                 file = files.save(new LibraryFile(
@@ -259,11 +267,20 @@ public class SourceExecutionJobs {
             }
             if (file.video()) transcoding.queue(file.id());
             imported.incrementAndGet();
-        } catch (Exception itemError) {
+            ytdlp.deleteWork(downloaded.workDir());
+            downloaded = null;
+        } catch (Throwable itemError) {
+            if (itemError instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             missed.add(fetch.address());
             String detail = itemError.getMessage();
-            if (detail != null && !detail.isBlank()) errors.add(detail);
+            if (detail == null || detail.isBlank()) {
+                detail = itemError.getClass().getSimpleName();
+            }
+            errors.add(detail);
             log.warn("Could not ingest source address {}", fetch.address(), itemError);
+            // Keep downloaded.workDir on disk so the next run can --continue.
         } finally {
             state.removeDownload(itemIndex);
             state.setDoneCount(completed.incrementAndGet());
