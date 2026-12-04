@@ -691,7 +691,7 @@ h1, h2, p { margin: 0; }
   z-index: 25;
   width: 100%;
   max-width: none;
-  background: #000;
+  background: #0f1412;
   color: #fff;
 }
 
@@ -701,8 +701,11 @@ h1, h2, p { margin: 0; }
 .player-frame {
   position: relative;
   width: min(100%, 960px);
-  background: #111;
-  color: #fff;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--surface-lowest);
+  color: var(--on-surface);
+  box-shadow: 0 0 0 1px var(--outline-variant);
 }
 
 .player-frame video,
@@ -711,13 +714,28 @@ h1, h2, p { margin: 0; }
   width: 100%;
   aspect-ratio: 16 / 9;
   object-fit: contain;
-  background: #000;
+  background: #1a211e;
   display: block;
 }
 
 .player-frame.ready video { aspect-ratio: auto; max-height: calc(100dvh - 220px); }
-.fullscreen .player-frame { width: 100%; height: 100%; display: grid; place-items: center; }
-.fullscreen .player-frame video { max-height: 100dvh; width: 100%; height: 100%; object-fit: contain; }
+.fullscreen .player-frame {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #fff;
+}
+.fullscreen .player-frame video {
+  max-height: 100dvh;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
 
 .buffer-overlay {
   position: absolute;
@@ -727,9 +745,10 @@ h1, h2, p { margin: 0; }
   justify-content: center;
   gap: 12px;
   padding: 24px;
-  background: rgb(0 0 0 / 40%);
+  background: rgb(15 20 18 / 45%);
   color: #fff;
   font-weight: 600;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 55%);
 }
 
 .fs-top {
@@ -742,11 +761,22 @@ h1, h2, p { margin: 0; }
   gap: 4px;
   padding: env(safe-area-inset-top) 8px 0;
   background: linear-gradient(#00000088, transparent);
+  color: #fff;
 }
 
+.fs-top .icon-btn {
+  color: #fff;
+  background: rgb(255 255 255 / 18%);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+}
+.fs-top .icon-btn:active { background: rgb(255 255 255 / 28%); }
 .fs-top span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.controls { color: var(--on-surface); padding-bottom: 8px; }
+.controls {
+  color: var(--on-surface);
+  padding: 4px 4px 10px;
+  background: var(--surface-lowest);
+}
 .fullscreen .controls {
   position: absolute;
   left: 0;
@@ -754,13 +784,41 @@ h1, h2, p { margin: 0; }
   bottom: 0;
   color: #fff;
   padding: 12px 8px calc(12px + env(safe-area-inset-bottom));
-  background: linear-gradient(transparent, #00000099);
+  background: linear-gradient(transparent, #000000b3);
 }
 
 .control-row { display: flex; align-items: center; gap: 4px; padding: 0 4px; }
-.control-row .icon-btn { color: inherit; }
+.control-row .icon-btn {
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+}
+.control-row .icon-btn:active {
+  background: color-mix(in srgb, var(--on-surface) 12%, transparent);
+}
+.control-row .icon-btn.play-toggle {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.control-row .btn.text {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 20px;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.fullscreen .control-row .icon-btn,
+.fullscreen .control-row .btn.text {
+  color: #fff;
+  background: rgb(255 255 255 / 18%);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+}
+.fullscreen .control-row .icon-btn:active,
+.fullscreen .control-row .btn.text:active {
+  background: rgb(255 255 255 / 28%);
+}
 .spacer { flex: 1; }
-.buffer-line { padding: 0 16px 8px; font-size: 12px; }
+.buffer-line { padding: 0 16px 8px; font-size: 12px; color: var(--on-surface-variant); }
+.fullscreen .buffer-line { color: rgb(255 255 255 / 88%); }
 
 .scrub { position: relative; height: 28px; display: flex; align-items: center; margin: 0 12px; }
 .scrub-buf {
@@ -773,6 +831,7 @@ h1, h2, p { margin: 0; }
 }
 .fullscreen .scrub-buf { background: rgb(255 255 255 / 35%); }
 .scrub input[type="range"] { width: 100%; accent-color: var(--primary); position: relative; }
+.fullscreen .scrub input[type="range"] { accent-color: #8fd6c0; }
 
 @media (max-width: 380px) {
   .nav-item { font-size: 11px; letter-spacing: 0; }

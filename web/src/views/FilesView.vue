@@ -77,6 +77,7 @@ const showBufferOverlay = ref(false);
 
 let onlyOfficeInstance: OnlyOfficeInstance | null = null;
 let hlsPlayer: { destroy(): void } | null = null;
+let playbackGeneration = 0;
 let pollTimer: number | undefined;
 let bufferTimer: number | undefined;
 let bufferElement: HTMLVideoElement | null = null;
@@ -468,31 +469,29 @@ function destroyPlayer(): void {
   stopBufferMonitor();
   hlsPlayer?.destroy();
   hlsPlayer = null;
+  // Do not call video.load() here: resetting the media element while a new
+  // HLS attach is starting aborts in-flight playlist fetches (Network → 已取消).
   const element = videoElement.value;
   if (element) {
     element.pause();
     element.removeAttribute("src");
-    element.load();
   }
-}
-
-function authorizeHlsRequest(input: RequestInfo | URL, init?: RequestInit): Request {
-  const headers = new Headers(init?.headers);
-  headers.set("Authorization", `Bearer ${token.value}`);
-  return new Request(input, { ...init, headers });
 }
 
 async function openPlayback(file: LibraryFile): Promise<void> {
   error.value = "";
   playbackError.value = "";
+  const generation = ++playbackGeneration;
   destroyPlayer();
   watchFile.value = file;
   bufferPercent.value = 0;
   bufferLabel.value = "正在加载…";
   showBufferOverlay.value = true;
   await nextTick();
+  if (generation !== playbackGeneration) return;
   try {
     const { default: HlsLibrary } = await import("hls.js");
+    if (generation !== playbackGeneration) return;
     if (!HlsLibrary.isSupported()) {
       playbackError.value = "当前浏览器不支持 HLS 播放";
       return;
@@ -504,7 +503,8 @@ async function openPlayback(file: LibraryFile): Promise<void> {
     }
     element.preload = "auto";
     // Prefer filling the forward buffer as fast as the network allows (VOD).
-    // progressive uses FetchLoader — must set Authorization via fetchSetup, not only xhrSetup.
+    // Keep XHR (not progressive Fetch): xhrSetup auth is reliable, and FetchLoader
+    // aborts showed up as canceled index.m3u8 requests in the admin modal.
     const player = new HlsLibrary({
       enableWorker: true,
       lowLatencyMode: false,
@@ -517,7 +517,7 @@ async function openPlayback(file: LibraryFile): Promise<void> {
       nudgeMaxRetry: 5,
       startFragPrefetch: true,
       testBandwidth: true,
-      progressive: true,
+      progressive: false,
       autoStartLoad: true,
       fragLoadingTimeOut: 120,
       manifestLoadingTimeOut: 30,
@@ -525,14 +525,14 @@ async function openPlayback(file: LibraryFile): Promise<void> {
       xhrSetup(xhr) {
         xhr.setRequestHeader("Authorization", `Bearer ${token.value}`);
       },
-      fetchSetup(_context, initParams) {
-        return authorizeHlsRequest(_context.url, initParams);
-      },
     });
     hlsPlayer = player;
+    let networkRetries = 0;
     player.on(HlsLibrary.Events.ERROR, (_event, data) => {
+      if (generation !== playbackGeneration) return;
       if (!data.fatal) return;
-      if (data.type === HlsLibrary.ErrorTypes.NETWORK_ERROR) {
+      if (data.type === HlsLibrary.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
+        networkRetries += 1;
         player.startLoad();
         return;
       }
@@ -545,17 +545,23 @@ async function openPlayback(file: LibraryFile): Promise<void> {
     });
     player.on(HlsLibrary.Events.FRAG_BUFFERED, () => updateBufferUi());
     player.on(HlsLibrary.Events.FRAG_LOADED, () => updateBufferUi());
-    player.on(HlsLibrary.Events.MEDIA_ATTACHED, () => {
-      player.loadSource(`/files/${file.id}/playback/index.m3u8`);
+    player.on(HlsLibrary.Events.MANIFEST_PARSED, () => {
+      void element.play().catch(() => {
+        // Autoplay may be blocked until the user presses play on the controls.
+      });
     });
+    player.loadSource(`/files/${file.id}/playback/index.m3u8`);
     player.attachMedia(element);
     startBufferMonitor(element);
   } catch {
-    playbackError.value = "播放器暂时不可用";
+    if (generation === playbackGeneration) {
+      playbackError.value = "播放器暂时不可用";
+    }
   }
 }
 
 function closePlayback(): void {
+  playbackGeneration += 1;
   destroyPlayer();
   watchFile.value = null;
   playbackError.value = "";

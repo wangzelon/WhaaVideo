@@ -27,6 +27,7 @@ const fullscreen = ref(false);
 const controlsVisible = ref(true);
 const speedOpen = ref(false);
 let player: Hls | null = null;
+let playbackGeneration = 0;
 let hideTimer = 0;
 
 const bufferLabel = computed(() => {
@@ -52,17 +53,20 @@ function updateBuffer(): void {
 function destroy(): void {
   player?.destroy();
   player = null;
+  // Avoid video.load() here: resetting the media element can abort in-flight
+  // HLS playlist fetches (Network → canceled) if a new attach is starting.
   const video = videoRef.value;
   if (video) {
     video.pause();
     video.removeAttribute("src");
-    video.load();
   }
 }
 
 async function start(): Promise<void> {
+  const generation = ++playbackGeneration;
   try {
     const status = await api.get(`/files/${props.file.id}/playback/status`);
+    if (generation !== playbackGeneration) return;
     if (status.watchable !== true) {
       error.value = "视频尚未转码完成";
       buffering.value = false;
@@ -78,6 +82,8 @@ async function start(): Promise<void> {
       buffering.value = false;
       return;
     }
+    // Prefer XHR over progressive Fetch: xhrSetup auth is reliable, and FetchLoader
+    // aborts showed up as canceled index.m3u8 requests in the admin player.
     const hls = new Hls({
       enableWorker: true,
       lowLatencyMode: false,
@@ -87,20 +93,22 @@ async function start(): Promise<void> {
       maxBufferSize: 250 * 1000 * 1000,
       startFragPrefetch: true,
       autoStartLoad: true,
-      progressive: true,
+      progressive: false,
       xhrSetup(xhr) {
         xhr.setRequestHeader("Authorization", `Bearer ${token.value}`);
       },
-      fetchSetup(context, initParams) {
-        const headers = new Headers(initParams.headers);
-        headers.set("Authorization", `Bearer ${token.value}`);
-        return new Request(context.url, { ...initParams, headers });
-      },
     });
+    if (generation !== playbackGeneration) {
+      hls.destroy();
+      return;
+    }
     player = hls;
+    let networkRetries = 0;
     hls.on(Hls.Events.ERROR, (_event, data) => {
+      if (generation !== playbackGeneration) return;
       if (!data.fatal) return;
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
+        networkRetries += 1;
         hls.startLoad();
         return;
       }
@@ -112,6 +120,7 @@ async function start(): Promise<void> {
       destroy();
     });
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      if (generation !== playbackGeneration) return;
       ready.value = true;
       video.playbackRate = speed.value;
       void video.play().catch(() => {
@@ -121,6 +130,7 @@ async function start(): Promise<void> {
     hls.loadSource(`${apiRoot()}/files/${props.file.id}/playback/index.m3u8`);
     hls.attachMedia(video);
   } catch (caught) {
+    if (generation !== playbackGeneration) return;
     if (isExpired(caught)) {
       await expireSession();
       return;
@@ -214,6 +224,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  playbackGeneration += 1;
   window.clearInterval(hideTimer);
   document.removeEventListener("fullscreenchange", onFullscreenChange);
   setBackGuard(null);
@@ -254,7 +265,12 @@ onUnmounted(() => {
             <input type="range" min="0" :max="duration || 0" step="0.1" :value="current" @input="seek" />
           </div>
           <div class="control-row">
-            <button class="icon-btn" type="button" :aria-label="playing ? '暂停' : '播放'" @click="togglePlay">
+            <button
+              class="icon-btn play-toggle"
+              type="button"
+              :aria-label="playing ? '暂停' : '播放'"
+              @click="togglePlay"
+            >
               <Icon :name="playing ? 'pause' : 'play_circle'" :size="36" />
             </button>
             <span>{{ formatClock(current) }} / {{ formatClock(duration) }}</span>
