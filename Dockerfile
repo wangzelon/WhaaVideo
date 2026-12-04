@@ -40,7 +40,8 @@ RUN --mount=type=cache,target=/root/.m2/repository \
 FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
 
-# 1. 换国内 apt 源并安装 ffmpeg（避免国外源超时；清华源对部分出口会 403，改用阿里云）
+# 1. 换国内 apt 源；装 jellyfin-ffmpeg（含 NVENC）与 yt-dlp
+#    （避免国外 Ubuntu 源超时；清华源对部分出口会 403，改用阿里云）
 RUN set -eux; \
     if [ -f /etc/apt/sources.list ]; then \
       sed -i \
@@ -62,11 +63,22 @@ RUN set -eux; \
     fi; \
     apt-get -o Acquire::Retries=5 update \
     && apt-get -o Acquire::Retries=5 install --no-install-recommends -y \
-        ffmpeg \
         ca-certificates \
         curl \
+        gnupg \
         python3 \
         python3-pip \
+    && mkdir -p /etc/apt/keyrings \
+    && curl -fsSL https://repo.jellyfin.org/jellyfin_team.gpg.key \
+        | gpg --dearmor -o /etc/apt/keyrings/jellyfin.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/jellyfin.gpg] https://repo.jellyfin.org/ubuntu jammy main" \
+        > /etc/apt/sources.list.d/jellyfin.list \
+    && apt-get -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::Retries=5 install --no-install-recommends -y \
+        jellyfin-ffmpeg7 \
+    && ln -sf /usr/lib/jellyfin-ffmpeg/ffmpeg /usr/local/bin/ffmpeg \
+    && ln -sf /usr/lib/jellyfin-ffmpeg/ffprobe /usr/local/bin/ffprobe \
+    && ffmpeg -hide_banner -encoders 2>/dev/null | grep -E 'h264_nvenc|libx264' \
     && pip3 install --no-cache-dir \
         -i https://mirrors.aliyun.com/pypi/simple/ \
         --trusted-host mirrors.aliyun.com \

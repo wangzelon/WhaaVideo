@@ -8,4 +8,4 @@
 
 ## Consequences
 
-运行 API 的机器上要有 ffmpeg。转码是这个进程里的后台作业，长视频会占这台机器的 CPU。
+运行 API 的机器上要有 ffmpeg。转码是这个进程里的后台作业。默认优先 NVIDIA NVENC，失败回退 `libx264`（见 `0028-nvenc-with-cpu-fallback.md`）；无 GPU 时仍会占这台机器的 CPU。

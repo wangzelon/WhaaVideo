@@ -4,7 +4,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,12 +28,15 @@ public class VideoTranscodingJobs {
 
     private static final Logger log = LoggerFactory.getLogger(VideoTranscodingJobs.class);
     private static final int MAX_ERROR_LENGTH = 1900;
+    private static final String SCALE_FILTER =
+            "scale=w='min(1080,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
 
     private final LibraryFileRepository files;
     private final Originals originals;
     private final TaskExecutor executor;
     private final String ffmpeg;
     private final long timeoutMinutes;
+    private final TranscodeHwMode hwMode;
     private final Set<UUID> queued = ConcurrentHashMap.newKeySet();
 
     public VideoTranscodingJobs(
@@ -38,12 +44,14 @@ public class VideoTranscodingJobs {
             Originals originals,
             @Qualifier("videoTranscodingExecutor") TaskExecutor executor,
             @Value("${whaa.video.ffmpeg-path:ffmpeg}") String ffmpeg,
-            @Value("${whaa.video.transcode-timeout-minutes:1440}") long timeoutMinutes) {
+            @Value("${whaa.video.transcode-timeout-minutes:1440}") long timeoutMinutes,
+            @Value("${whaa.video.transcode-hw:auto}") String transcodeHw) {
         this.files = files;
         this.originals = originals;
         this.executor = executor;
         this.ffmpeg = ffmpeg;
         this.timeoutMinutes = timeoutMinutes;
+        this.hwMode = TranscodeHwMode.parse(transcodeHw);
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -248,44 +256,83 @@ public class VideoTranscodingJobs {
 
     private void runFfmpeg(Path input, Path output, Path logFile)
             throws IOException, InterruptedException, TimeoutException {
+        if (hwMode == TranscodeHwMode.CPU) {
+            runFfmpegOnce(input, output, logFile, false);
+            return;
+        }
+        try {
+            runFfmpegOnce(input, output, logFile, true);
+        } catch (TimeoutException ex) {
+            throw ex;
+        } catch (IOException | InterruptedException ex) {
+            if (hwMode == TranscodeHwMode.NVENC) {
+                throw ex;
+            }
+            if (ex instanceof InterruptedException interrupted) {
+                throw interrupted;
+            }
+            String detail = ex.getMessage() == null ? "NVENC 失败" : ex.getMessage();
+            log.warn("NVENC transcode failed, falling back to libx264: {}", truncate(detail));
+            clearDirectory(output);
+            runFfmpegOnce(input, output, logFile, false);
+        }
+    }
+
+    private void runFfmpegOnce(Path input, Path output, Path logFile, boolean nvenc)
+            throws IOException, InterruptedException, TimeoutException {
         Path playlist = output.resolve("index.m3u8");
         Path segments = output.resolve("segment-%05d.ts");
-        Process process = new ProcessBuilder(
-                        ffmpeg,
-                        "-nostdin",
-                        "-hide_banner",
-                        "-loglevel",
-                        "error",
-                        "-y",
-                        "-i",
-                        input.toString(),
-                        "-map",
-                        "0:v:0",
-                        "-map",
-                        "0:a:0?",
-                        "-vf",
-                        "scale=w='min(1080,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
-                        "-c:v",
-                        "libx264",
-                        "-preset",
-                        "veryfast",
-                        "-crf",
-                        "23",
-                        "-pix_fmt",
-                        "yuv420p",
-                        "-c:a",
-                        "aac",
-                        "-b:a",
-                        "128k",
-                        "-hls_time",
-                        "4",
-                        "-hls_playlist_type",
-                        "vod",
-                        "-hls_flags",
-                        "independent_segments",
-                        "-hls_segment_filename",
-                        segments.toString(),
-                        playlist.toString())
+        List<String> command = new ArrayList<>();
+        command.add(ffmpeg);
+        command.add("-nostdin");
+        command.add("-hide_banner");
+        command.add("-loglevel");
+        command.add("error");
+        command.add("-y");
+        command.add("-i");
+        command.add(input.toString());
+        command.add("-map");
+        command.add("0:v:0");
+        command.add("-map");
+        command.add("0:a:0?");
+        command.add("-vf");
+        command.add(SCALE_FILTER);
+        if (nvenc) {
+            command.add("-c:v");
+            command.add("h264_nvenc");
+            command.add("-preset");
+            command.add("p4");
+            command.add("-rc:v");
+            command.add("vbr");
+            command.add("-cq");
+            command.add("23");
+            command.add("-b:v");
+            command.add("0");
+        } else {
+            command.add("-c:v");
+            command.add("libx264");
+            command.add("-preset");
+            command.add("veryfast");
+            command.add("-crf");
+            command.add("23");
+        }
+        command.add("-pix_fmt");
+        command.add("yuv420p");
+        command.add("-c:a");
+        command.add("aac");
+        command.add("-b:a");
+        command.add("128k");
+        command.add("-hls_time");
+        command.add("4");
+        command.add("-hls_playlist_type");
+        command.add("vod");
+        command.add("-hls_flags");
+        command.add("independent_segments");
+        command.add("-hls_segment_filename");
+        command.add(segments.toString());
+        command.add(playlist.toString());
+
+        Process process = new ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .redirectOutput(logFile.toFile())
                 .start();
@@ -305,6 +352,40 @@ public class VideoTranscodingJobs {
             String outputText = Files.exists(logFile) ? Files.readString(logFile, StandardCharsets.UTF_8) : "";
             String detail = outputText.isBlank() ? "FFmpeg 转码失败。" : outputText.strip();
             throw new IOException(truncate(detail));
+        }
+    }
+
+    private static void clearDirectory(Path directory) throws IOException {
+        if (!Files.isDirectory(directory)) {
+            return;
+        }
+        try (Stream<Path> paths = Files.list(directory)) {
+            for (Path path : paths.toList()) {
+                if (Files.isDirectory(path)) {
+                    deleteTree(path);
+                } else {
+                    Files.deleteIfExists(path);
+                }
+            }
+        }
+    }
+
+    private enum TranscodeHwMode {
+        AUTO,
+        CPU,
+        NVENC;
+
+        static TranscodeHwMode parse(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return AUTO;
+            }
+            return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+                case "cpu" -> CPU;
+                case "nvenc" -> NVENC;
+                case "auto" -> AUTO;
+                default -> throw new IllegalArgumentException(
+                        "Unsupported whaa.video.transcode-hw value: " + raw + " (use auto, cpu, or nvenc)");
+            };
         }
     }
 

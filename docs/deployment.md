@@ -24,6 +24,7 @@
 | `API_PORT` / `WEB_PORT` | 后端和网页映射到宿主机的端口。管理后台在根路径，手机页在同一端口的 `/h5/` | `8080` / `5173` |
 | `MAX_UPLOAD_FILE_SIZE` / `MAX_UPLOAD_REQUEST_SIZE` | 单个文件与单次请求的上传上限 | `5GB` |
 | `FFMPEG_PATH` / `VIDEO_TRANSCODE_TIMEOUT_MINUTES` | 转码用的 ffmpeg 路径和超时 | `ffmpeg` / `1440` |
+| `VIDEO_TRANSCODE_HW` | 转码硬件：`auto`（先 NVENC，失败回退 CPU）/ `cpu` / `nvenc` | `auto` |
 | `YTDLP_PATH` | 来源解析用的 yt-dlp 路径（镜像内为 `yt-dlp_linux` 独立包；列表每次最多 100 条） | `yt-dlp` |
 | `YTDLP_COOKIES_PATH` | yt-dlp Netscape Cookie 文件路径（管理员在网页上传；Docker 默认落在 `api-data` 卷） | `/app/data/ytdlp-cookies.txt` |
 | `YTDLP_DOWNLOAD_DIR` | yt-dlp 断点续传缓存目录（Docker 默认落在 `api-data` 卷） | `/app/data/ytdlp-downloads` |
@@ -33,6 +34,35 @@
 | `DEBUG_PORT` | 仅配合 `docker-compose.debug.yml`：宿主机 JDWP 端口 | `5005` |
 
 上传由 nginx 转给 API：`web/nginx.conf` 里 `client_max_body_size` 固定为 5g，并关掉了请求缓冲（`proxy_request_buffering off`），大文件不会先整段落盘再转发。把 `MAX_UPLOAD_*` 调大于 5g 时，要同步改这个值再重建 web 镜像。
+
+## NVIDIA GPU 转码（可选）
+
+无 GPU 时保持普通 `docker compose up` 即可，`VIDEO_TRANSCODE_HW=auto` 会自动走 CPU。
+
+要用 NVENC：
+
+1. 在 Ubuntu 宿主机执行一键脚本（需 sudo，装完驱动后通常要重启）：
+
+```bash
+sudo bash scripts/install-nvidia-ubuntu.sh
+```
+
+脚本会安装推荐的 NVIDIA 专有驱动、NVIDIA Container Toolkit，并配置 Docker 的 NVIDIA runtime；最后用 `nvidia-smi` 和（若已装 Docker）`docker --gpus all` 做冒烟检查。
+
+2. 重启后再用 GPU 叠加文件启动：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+```
+
+3. 确认容器能看到 GPU：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml exec api nvidia-smi
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml exec api ffmpeg -hide_banner -encoders | grep nvenc
+```
+
+说明：默认 `docker-compose.yml` **不**强制挂 GPU，避免无卡机器起不来；只有叠加上面的 `docker-compose.gpu.yml` 才会透传设备。
 
 ## 改过 `.env` 之后
 

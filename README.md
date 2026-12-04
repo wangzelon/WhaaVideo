@@ -107,8 +107,8 @@ docker compose exec postgres psql -U whaa -d whaavideo -c "DROP TABLE IF EXISTS 
 
 API 镜像（根目录 `Dockerfile`）内置：
 
-- **ffmpeg**：视频转码
-- **yt-dlp**：来源解析与下载（`yt-dlp_linux` 独立包；支持单视频、列表嗅探；可选 Cookie）
+- **ffmpeg**（jellyfin-ffmpeg）：视频转码；优先 NVIDIA NVENC，失败回退 `libx264`
+- **yt-dlp**：来源解析与下载（支持单视频、列表嗅探；可选 Cookie）
 
 验证：
 
@@ -118,6 +118,9 @@ docker compose exec api ffmpeg -version
 ```
 
 路径可用 `.env` 的 `YTDLP_PATH` / `FFMPEG_PATH` / `YTDLP_COOKIES_PATH` 覆盖。  
+转码硬件：`VIDEO_TRANSCODE_HW=auto|cpu|nvenc`（默认 `auto`）。  
+要用 GPU：先 `sudo bash scripts/install-nvidia-ubuntu.sh`，再  
+`docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build`（详见 [`docs/deployment.md`](docs/deployment.md)）。  
 需要登录的分享页：在网页「数据来源 → yt-dlp Cookie」上传 Netscape `cookies.txt`（Docker 卷 `api-data` 持久化）。
 
 ---
