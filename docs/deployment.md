@@ -21,7 +21,7 @@
 | `ONLYOFFICE_JWT_SECRET` | API 与 Document Server 共用的签名密钥（必填） | 必填 |
 | `WHAA_ONLYOFFICE_PUBLIC_URL` | 浏览器访问 Document Server 的地址 | `http://localhost:8081` |
 | `ONLYOFFICE_PORT` | Document Server 映射到宿主机的端口 | `8081` |
-| `API_PORT` / `WEB_PORT` | 后端和网页映射到宿主机的端口 | `8080` / `5173` |
+| `API_PORT` / `WEB_PORT` | 后端和网页映射到宿主机的端口。管理后台在根路径，手机页在同一端口的 `/h5/` | `8080` / `5173` |
 | `MAX_UPLOAD_FILE_SIZE` / `MAX_UPLOAD_REQUEST_SIZE` | 单个文件与单次请求的上传上限 | `5GB` |
 | `FFMPEG_PATH` / `VIDEO_TRANSCODE_TIMEOUT_MINUTES` | 转码用的 ffmpeg 路径和超时 | `ffmpeg` / `1440` |
 | `YTDLP_PATH` | 来源解析用的 yt-dlp 路径（镜像内为 `yt-dlp_linux` 独立包；列表每次最多 100 条） | `yt-dlp` |
@@ -46,7 +46,8 @@
 ## 端口
 
 ```
-网页      http://localhost:${WEB_PORT}        5173
+管理后台  http://localhost:${WEB_PORT}        5173
+手机页    http://localhost:${WEB_PORT}/h5/    5173
 API       http://localhost:${API_PORT}        8080
 ONLYOFFICE http://localhost:${ONLYOFFICE_PORT} 8081
 MinIO S3  http://localhost:${MINIO_PORT}      19000

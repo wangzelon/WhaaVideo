@@ -47,4 +47,4 @@
 
 ## 部署与缓存
 
-`web/` 用 Vite 构建，Docker 镜像里由 nginx 提供页面，并把其余请求反向代理到 `api:8080`。`nginx.conf` 给 `index.html` 加了 `no-store`，给带内容哈希的 `/assets/` 加了长缓存，所以重新部署后浏览器一定能拿到新的页面。
+`web/` 和 `h5/` 都由同一个网页镜像用 Vite 构建。nginx 在 `WEB_PORT`（默认 5173）提供管理后台，手机页在同一端口的 `/h5/`，其余请求反向代理到 `api:8080`。`nginx.conf` 给两个 `index.html` 加了 `no-store`，给带内容哈希的 `/assets/` 和 `/h5/assets/` 加了长缓存，所以重新部署后浏览器一定能拿到新的页面。

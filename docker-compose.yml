@@ -114,7 +114,9 @@ services:
       - office
 
   web:
-    build: ./web
+    build:
+      context: .
+      dockerfile: web/Dockerfile
     ports:
       - "${WEB_PORT:-5173}:80"
     depends_on:

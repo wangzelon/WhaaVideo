@@ -24,7 +24,7 @@ docker compose up -d --build api
 docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d --build api
 ```
 
-### 只改了管理端网页（`web/`）
+### 只改了管理端网页（`web/`）或手机页（`h5/`）
 
 ```powershell
 docker compose up -d --build web
@@ -67,7 +67,8 @@ Copy-Item .env.example .env
 docker compose up -d --build
 ```
 
-打开网页：`http://localhost:5173`（端口以 `.env` 里 `WEB_PORT` 为准）。  
+打开管理后台：`http://localhost:5173`（端口以 `.env` 里 `WEB_PORT` 为准）。  
+手机页在同一端口：`http://localhost:5173/h5/`。  
 默认管理员登录名 / 口令来自 `.env` 的 `BOOTSTRAP_LOGIN_NAME` / `BOOTSTRAP_PASSWORD`（库里已有管理员后不再用这两项覆盖）。
 
 ---
@@ -90,7 +91,8 @@ docker compose exec postgres psql -U whaa -d whaavideo -c "DROP TABLE IF EXISTS 
 
 | 服务 | 地址 |
 | --- | --- |
-| 网页 | http://localhost:5173 |
+| 管理后台 | http://localhost:5173 |
+| 手机页 | http://localhost:5173/h5/ |
 | API | http://localhost:8080 |
 | ONLYOFFICE | http://localhost:8081 |
 | MinIO 控制台 | http://localhost:19001 |
