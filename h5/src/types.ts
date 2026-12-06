@@ -4,6 +4,7 @@ export interface LibraryFile {
   previewable: boolean;
   image: boolean;
   text: boolean;
+  html: boolean;
   watchable: boolean;
   tags: string[];
   videoStatus: string | null;
@@ -29,6 +30,8 @@ export interface SourceItem {
   directoryName: string;
   sourceText: string;
   page: boolean;
+  kind: "VIDEO" | "ARTICLE";
+  documentFormat: string;
   cycleMinutes: number;
   nextRunAt: string;
   lastStartedAt: string;
@@ -63,6 +66,7 @@ export function asFile(value: unknown): LibraryFile {
     previewable: json.previewable === true,
     image: json.image === true,
     text: json.text === true,
+    html: json.html === true,
     watchable: json.watchable === true,
     tags,
     videoStatus: json.videoStatus == null ? null : String(json.videoStatus),
@@ -84,6 +88,8 @@ export function asSource(value: unknown): SourceItem {
     directoryName: String(json.directoryName ?? ""),
     sourceText: String(json.sourceText ?? ""),
     page: json.page === true,
+    kind: json.kind === "ARTICLE" ? "ARTICLE" : "VIDEO",
+    documentFormat: json.documentFormat === "pdf" ? "pdf" : "docx",
     cycleMinutes: Number(json.cycleMinutes ?? 0) || 0,
     nextRunAt: String(json.nextRunAt ?? ""),
     lastStartedAt: String(json.lastStartedAt ?? ""),

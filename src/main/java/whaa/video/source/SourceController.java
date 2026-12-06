@@ -2,6 +2,7 @@ package whaa.video.source;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Locale;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -46,22 +47,14 @@ public class SourceController {
         if (name.isEmpty() || text.isEmpty() || name.length() > 255 || text.length() > 20000) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
-        if (request.page()) validateHttpUrl(text);
-        else for (String line : text.split("\\R")) if (!line.isBlank()) validateHttpUrl(line.trim());
-        Directory directory;
-        if (request.directoryId() == null || "root".equals(request.directoryId())) {
-            directory = directories.findByRootTrue().orElseThrow();
-        } else {
-            try {
-                directory = directories.findById(UUID.fromString(request.directoryId()))
-                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-            } catch (IllegalArgumentException ex) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-            }
-        }
+        SourceKind kind = kindOf(request.kind());
+        boolean page = kind == SourceKind.ARTICLE ? false : request.page();
+        String documentFormat = kind == SourceKind.ARTICLE ? formatOf(request.documentFormat()) : null;
+        validateAddresses(text, page, kind);
+        Directory directory = resolveDirectory(request.directoryId());
         IngestSource source;
         try {
-            source = new IngestSource(name, directory, text, request.page(), request.cycleMinutes());
+            source = new IngestSource(name, directory, text, page, request.cycleMinutes(), kind, documentFormat);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
@@ -76,11 +69,13 @@ public class SourceController {
         if (name.isEmpty() || text.isEmpty() || name.length() > 255 || text.length() > 20000) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
-        if (request.page()) validateHttpUrl(text);
-        else for (String line : text.split("\\R")) if (!line.isBlank()) validateHttpUrl(line.trim());
+        SourceKind kind = kindOf(request.kind());
+        boolean page = kind == SourceKind.ARTICLE ? false : request.page();
+        String documentFormat = kind == SourceKind.ARTICLE ? formatOf(request.documentFormat()) : null;
+        validateAddresses(text, page, kind);
         Directory directory = resolveDirectory(request.directoryId());
         try {
-            source.update(name, directory, text, request.page());
+            source.update(name, directory, text, page, kind, documentFormat);
             source.setCycleMinutes(request.cycleMinutes());
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -100,6 +95,46 @@ public class SourceController {
     public void delete(@PathVariable UUID id) {
         IngestSource source = sources.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         sources.delete(source);
+    }
+
+    private static SourceKind kindOf(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return SourceKind.VIDEO;
+        }
+        try {
+            return SourceKind.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private static String formatOf(String raw) {
+        if (raw == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        if (!"pdf".equals(value) && !"docx".equals(value)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return value;
+    }
+
+    private static void validateAddresses(String text, boolean page, SourceKind kind) {
+        if (kind == SourceKind.ARTICLE || !page) {
+            boolean any = false;
+            for (String line : text.split("\\R")) {
+                if (line.isBlank()) {
+                    continue;
+                }
+                any = true;
+                validateHttpUrl(line.trim());
+            }
+            if (!any) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+            return;
+        }
+        validateHttpUrl(text);
     }
 
     private static void validateHttpUrl(String value) {
@@ -132,6 +167,8 @@ public class SourceController {
         result.put("directoryName", source.directory().name());
         result.put("sourceText", source.sourceText());
         result.put("page", source.page());
+        result.put("kind", source.kind().name());
+        result.put("documentFormat", source.documentFormat() == null ? "" : source.documentFormat());
         result.put("cycleMinutes", source.cycleMinutes() == null ? 0 : source.cycleMinutes());
         result.put("nextRunAt", source.nextRunAt() == null ? "" : source.nextRunAt().toString());
         result.put("lastStartedAt", source.lastStartedAt() == null ? "" : source.lastStartedAt().toString());
@@ -147,5 +184,12 @@ public class SourceController {
         return result;
     }
 
-    public record SourceRequest(String name, String directoryId, String sourceText, boolean page, Integer cycleMinutes) {}
+    public record SourceRequest(
+            String name,
+            String directoryId,
+            String sourceText,
+            boolean page,
+            Integer cycleMinutes,
+            String kind,
+            String documentFormat) {}
 }

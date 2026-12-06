@@ -454,7 +454,7 @@ onMounted(() => void loadRoot());
             </span>
           </button>
           <button
-            v-if="file.previewable || file.image || file.text"
+            v-if="file.previewable || file.image || file.text || file.html"
             class="icon-btn"
             type="button"
             aria-label="预览"

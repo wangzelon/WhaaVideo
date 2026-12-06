@@ -31,6 +31,8 @@
 | `YTDLP_DOWNLOAD_TIMEOUT_MINUTES` | 单条地址 yt-dlp 下载超时（分钟） | `120` |
 | `SOURCE_EXECUTION_CONCURRENCY` | 同时执行的来源数上限（1–32） | `5` |
 | `SOURCE_DOWNLOAD_CONCURRENCY` | 同一来源内并行下载数（1–3） | `3` |
+| `ARTICLE_SUMMARY_BASE_URL` / `ARTICLE_SUMMARY_API_KEY` / `ARTICLE_SUMMARY_MODEL` | 文章来源的总结接口，兼容 OpenAI `chat/completions`。留空则保存读取到的全文 | 空 / 空 / `gpt-4o-mini` |
+| `ARTICLE_FONT_PATH` | 文章 PDF 使用的中文字体。镜像内默认是文泉驿微米黑 | `/usr/share/fonts/truetype/wqy/wqy-microhei.ttc` |
 | `DEBUG_PORT` | 仅配合 `docker-compose.debug.yml`：宿主机 JDWP 端口 | `5005` |
 
 上传由 nginx 转给 API：`web/nginx.conf` 里 `client_max_body_size` 固定为 5g，并关掉了请求缓冲（`proxy_request_buffering off`），大文件不会先整段落盘再转发。把 `MAX_UPLOAD_*` 调大于 5g 时，要同步改这个值再重建 web 镜像。

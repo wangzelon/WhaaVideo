@@ -34,6 +34,7 @@ import OfficePreviewView from "./views/OfficePreviewView.vue";
 import ServerSettingsView from "./views/ServerSettingsView.vue";
 import SourceEditorView from "./views/SourceEditorView.vue";
 import SourceListView from "./views/SourceListView.vue";
+import HtmlPreviewView from "./views/HtmlPreviewView.vue";
 import TextPreviewView from "./views/TextPreviewView.vue";
 import VideoPlaybackView from "./views/VideoPlaybackView.vue";
 
@@ -49,7 +50,13 @@ const top = computed(() => stack.value[stack.value.length - 1] ?? null);
 const signedIn = computed(() => Boolean(token.value) && Boolean(accountKind.value) && !sessionError.value);
 
 function fileOf(screen: Screen): LibraryFile {
-  if (screen.name === "image" || screen.name === "text" || screen.name === "office" || screen.name === "video") {
+  if (
+    screen.name === "image" ||
+    screen.name === "text" ||
+    screen.name === "html" ||
+    screen.name === "office" ||
+    screen.name === "video"
+  ) {
     return screen.file;
   }
   throw new Error("不是文件页面");
@@ -228,6 +235,7 @@ async function onPicked(event: Event): Promise<void> {
           />
           <ImagePreviewView v-else-if="screen.name === 'image'" :file="fileOf(screen)" />
           <TextPreviewView v-else-if="screen.name === 'text'" :file="fileOf(screen)" />
+          <HtmlPreviewView v-else-if="screen.name === 'html'" :file="fileOf(screen)" />
           <OfficePreviewView v-else-if="screen.name === 'office'" :file="fileOf(screen)" />
           <VideoPlaybackView v-else-if="screen.name === 'video'" :file="fileOf(screen)" />
         </div>

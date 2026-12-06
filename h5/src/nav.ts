@@ -14,7 +14,7 @@ export type Screen =
       allowRoot: boolean;
       resolve: (value: DirectoryChoice | null) => void;
     }
-  | { key: number; name: "image" | "text" | "office" | "video"; file: LibraryFile };
+  | { key: number; name: "image" | "text" | "html" | "office" | "video"; file: LibraryFile };
 
 export type ScreenInput =
   | { name: "settings" }
@@ -28,7 +28,7 @@ export type ScreenInput =
       allowRoot: boolean;
       resolve: (value: DirectoryChoice | null) => void;
     }
-  | { name: "image" | "text" | "office" | "video"; file: LibraryFile };
+  | { name: "image" | "text" | "html" | "office" | "video"; file: LibraryFile };
 
 let sequence = 1;
 export const stack = ref<Screen[]>([]);
@@ -106,6 +106,10 @@ export function openLibraryFile(file: LibraryFile): void {
   }
   if (file.text) {
     push({ name: "text", file });
+    return;
+  }
+  if (file.html) {
+    push({ name: "html", file });
     return;
   }
   if (file.previewable) {

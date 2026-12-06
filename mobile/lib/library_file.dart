@@ -5,6 +5,7 @@ class LibraryFile {
     required this.previewable,
     required this.image,
     required this.text,
+    required this.html,
     required this.watchable,
     required this.tags,
     this.videoStatus,
@@ -16,6 +17,7 @@ class LibraryFile {
   final bool previewable;
   final bool image;
   final bool text;
+  final bool html;
   final bool watchable;
   final List<String> tags;
   final String? videoStatus;
@@ -27,11 +29,14 @@ class LibraryFile {
         previewable: json['previewable'] as bool? ?? false,
         image: json['image'] as bool? ?? false,
         text: json['text'] as bool? ?? false,
+        html: json['html'] as bool? ?? false,
         watchable: json['watchable'] as bool? ?? false,
         tags: (json['tags'] as List<dynamic>? ?? []).cast<String>(),
         videoStatus: json['videoStatus'] as String?,
         transcodeError: json['transcodeError'] as String?,
       );
+
+  bool get canPreview => previewable || image || text || html;
 
   bool get transcoding => videoStatus == 'PENDING';
 

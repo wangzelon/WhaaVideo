@@ -194,15 +194,16 @@ public class FileController {
     }
 
     /**
-     * The bytes of a picture or a plain text file, for both account kinds. Only
-     * those two kinds are served here: the original of anything else stays an
-     * administrator-only download.
+     * Bytes a client can show itself: a picture, plain text, or one HTML page.
+     * Both account kinds may read these. Anything else stays an
+     * administrator-only download. HTML is served as a document, but with a
+     * sandbox policy so a page opened on its own cannot use this origin.
      */
     @GetMapping("/files/{id}/inline")
     public ResponseEntity<byte[]> inline(@PathVariable UUID id) {
         LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         String extension = file.contentExtension();
-        if (!FileFormats.image(extension) && !FileFormats.text(extension)) {
+        if (!FileFormats.image(extension) && !FileFormats.text(extension) && !FileFormats.html(extension)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         byte[] body;
@@ -211,8 +212,9 @@ public class FileController {
         } catch (RuntimeException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(FileFormats.mimeType(extension)))
+        boolean html = FileFormats.html(extension);
+        var response = ResponseEntity.ok()
+                .contentType(html ? MediaType.TEXT_HTML : MediaType.parseMediaType(FileFormats.mimeType(extension)))
                 .header(
                         HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.inline()
@@ -220,8 +222,13 @@ public class FileController {
                                 .build()
                                 .toString())
                 .cacheControl(CacheControl.noStore())
-                .header("X-Content-Type-Options", "nosniff")
-                .body(body);
+                .header("X-Content-Type-Options", "nosniff");
+        if (html) {
+            response = response
+                    .header("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups")
+                    .header("Referrer-Policy", "no-referrer");
+        }
+        return response.body(body);
     }
 
     @GetMapping("/files/{id}/original")

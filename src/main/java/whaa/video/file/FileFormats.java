@@ -38,6 +38,11 @@ public final class FileFormats {
         return "txt".equals(extension);
     }
 
+    /** A single HTML page the clients open directly in a sandboxed frame. */
+    public static boolean html(String extension) {
+        return "html".equals(extension) || "htm".equals(extension);
+    }
+
     public static boolean video(String extension) {
         return switch (extension) {
             case "mp4",
@@ -68,6 +73,7 @@ public final class FileFormats {
         return switch (extension) {
             case "pdf" -> "application/pdf";
             case "txt" -> "text/plain";
+            case "html", "htm" -> "text/html";
             case "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
             case "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
             case "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation";

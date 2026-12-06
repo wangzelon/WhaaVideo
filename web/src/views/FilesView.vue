@@ -68,6 +68,9 @@ const imageError = ref("");
 const textFile = ref<LibraryFile | null>(null);
 const textContent = ref("");
 const textError = ref("");
+const htmlFile = ref<LibraryFile | null>(null);
+const htmlContent = ref<string | null>(null);
+const htmlError = ref("");
 const watchFile = ref<LibraryFile | null>(null);
 const playbackError = ref("");
 const videoElement = ref<HTMLVideoElement | null>(null);
@@ -360,6 +363,10 @@ async function openPreview(file: LibraryFile): Promise<void> {
     await openText(file);
     return;
   }
+  if (file.html) {
+    await openHtml(file);
+    return;
+  }
   previewError.value = "";
   previewFile.value = file;
   await nextTick();
@@ -400,6 +407,23 @@ function closeText(): void {
   textContent.value = "";
   textFile.value = null;
   textError.value = "";
+}
+
+async function openHtml(file: LibraryFile): Promise<void> {
+  closeHtml();
+  htmlFile.value = file;
+  htmlError.value = "";
+  try {
+    htmlContent.value = await inlineText(file.id);
+  } catch (caught) {
+    htmlError.value = messageOf(caught, "页面没有加载");
+  }
+}
+
+function closeHtml(): void {
+  htmlContent.value = null;
+  htmlFile.value = null;
+  htmlError.value = "";
 }
 
 function closeImage(): void {
@@ -638,6 +662,7 @@ onBeforeUnmount(() => {
   closePreview();
   closeImage();
   closeText();
+  closeHtml();
   closePlayback();
 });
 
@@ -720,7 +745,7 @@ void load();
               <td>
                 <div class="actions">
                   <button
-                    v-if="file.previewable || file.image || file.text"
+                    v-if="file.previewable || file.image || file.text || file.html"
                     class="btn btn-quiet"
                     type="button"
                     @click="openPreview(file)"
@@ -889,6 +914,25 @@ void load();
   >
     <p v-if="textError" class="error-line">{{ textError }}</p>
     <pre v-else class="text-view">{{ textContent || "正在加载文本…" }}</pre>
+  </AppModal>
+
+  <AppModal
+    :open="htmlFile !== null"
+    :title="htmlFile ? `预览 ${htmlFile.name}` : '预览'"
+    wide
+    expandable
+    @close="closeHtml"
+  >
+    <p v-if="htmlError" class="error-line">{{ htmlError }}</p>
+    <iframe
+      v-else-if="htmlContent !== null"
+      class="html-view"
+      :srcdoc="htmlContent"
+      sandbox="allow-scripts allow-forms allow-popups"
+      referrerpolicy="no-referrer"
+      :title="htmlFile?.name ?? 'HTML 预览'"
+    ></iframe>
+    <p v-else class="muted">正在加载页面…</p>
   </AppModal>
 
   <AppModal

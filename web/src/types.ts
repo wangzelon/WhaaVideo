@@ -13,6 +13,7 @@ export interface LibraryFile {
   previewable: boolean;
   image: boolean;
   text: boolean;
+  html: boolean;
   watchable: boolean;
   videoStatus: "PENDING" | "READY" | "FAILED" | null;
   transcodeError?: string | null;
@@ -64,6 +65,8 @@ export interface SourceItem {
   directoryName: string;
   sourceText: string;
   page: boolean;
+  kind: "VIDEO" | "ARTICLE";
+  documentFormat: string;
   cycleMinutes: number;
   nextRunAt: string;
   lastStartedAt: string;

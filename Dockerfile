@@ -65,6 +65,7 @@ RUN set -eux; \
     && apt-get -o Acquire::Retries=5 install --no-install-recommends -y \
         ca-certificates \
         curl \
+        fonts-wqy-microhei \
         gnupg \
         python3 \
         python3-pip \

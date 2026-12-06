@@ -14,6 +14,8 @@ class SourceItem {
     required this.directoryName,
     required this.sourceText,
     required this.page,
+    required this.kind,
+    required this.documentFormat,
     required this.cycleMinutes,
     required this.nextRunAt,
     required this.lastStartedAt,
@@ -29,6 +31,8 @@ class SourceItem {
   final String directoryName;
   final String sourceText;
   final bool page;
+  final String kind;
+  final String documentFormat;
   final int cycleMinutes;
   final String nextRunAt;
   final String lastStartedAt;
@@ -44,6 +48,8 @@ class SourceItem {
         directoryName: json['directoryName'] as String? ?? '',
         sourceText: json['sourceText'] as String? ?? '',
         page: json['page'] as bool? ?? false,
+        kind: json['kind'] == 'ARTICLE' ? 'ARTICLE' : 'VIDEO',
+        documentFormat: json['documentFormat'] == 'pdf' ? 'pdf' : 'docx',
         cycleMinutes: (json['cycleMinutes'] as num?)?.toInt() ?? 0,
         nextRunAt: json['nextRunAt'] as String? ?? '',
         lastStartedAt: json['lastStartedAt'] as String? ?? '',
@@ -246,7 +252,7 @@ class _SourcePageState extends State<SourcePage> {
                 const ListTile(
                   leading: Icon(Icons.inbox_outlined),
                   title: Text('还没有来源'),
-                  subtitle: Text('来源把一组视频直链或一个页面上的视频入库到选定目录。'),
+                  subtitle: Text('视频来源经 yt-dlp 入库；文章来源把网页总结成 PDF 或 Word。'),
                 ),
               for (final source in _sources) _sourceCard(source),
             ],
@@ -284,6 +290,9 @@ class _SourcePageState extends State<SourcePage> {
               ],
             ),
             const SizedBox(height: 6),
+            Text(source.kind == 'ARTICLE'
+                ? (source.documentFormat == 'pdf' ? '文章 · PDF' : '文章 · Word')
+                : (source.page ? '视频 · 页面' : '视频 · 直链')),
             Text('目录：${source.directoryName}'),
             Text(hours == null ? '周期：不重复' : '周期：每 $hours 小时'),
             if (source.nextRunAt.isNotEmpty)
@@ -304,7 +313,11 @@ class _SourcePageState extends State<SourcePage> {
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
-                  source.page ? '页面地址：${source.sourceText}' : source.sourceText,
+                  source.kind == 'ARTICLE'
+                      ? '文章地址：${source.sourceText}'
+                      : source.page
+                          ? '页面地址：${source.sourceText}'
+                          : source.sourceText,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall,
@@ -364,6 +377,8 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
   final _text = TextEditingController();
   final _cycleHours = TextEditingController();
   late DirectoryChoice _directory = const DirectoryChoice.root();
+  String _kind = 'VIDEO';
+  String _documentFormat = 'docx';
   bool _page = false;
   bool _saving = false;
   String? _error;
@@ -376,6 +391,8 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
       _name.text = source.name;
       _text.text = source.sourceText;
       _page = source.page;
+      _kind = source.kind;
+      _documentFormat = source.documentFormat;
       if (source.cycleMinutes > 0) {
         _cycleHours.text = (source.cycleMinutes / 60)
             .toStringAsFixed(source.cycleMinutes % 60 == 0 ? 0 : 1);
@@ -412,12 +429,13 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
     final name = _name.text.trim();
     final text = _text.text.trim();
     final hours = int.tryParse(_cycleHours.text.trim());
+    final article = _kind == 'ARTICLE';
     if (name.isEmpty) {
       setState(() => _error = '请填写来源名称');
       return;
     }
     if (text.isEmpty) {
-      setState(() => _error = '请填写页面地址或视频直链');
+      setState(() => _error = article ? '请填写文章地址，每行一个' : '请填写页面地址或视频直链');
       return;
     }
     if (_cycleHours.text.trim().isNotEmpty && (hours == null || hours < 1)) {
@@ -431,7 +449,9 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
     final body = <String, Object?>{
       'name': name,
       'sourceText': text,
-      'page': _page,
+      'page': article ? false : _page,
+      'kind': _kind,
+      'documentFormat': article ? _documentFormat : null,
       'directoryId': _directory.id,
       'cycleMinutes': hours == null || hours <= 0 ? null : hours * 60,
     };
@@ -450,7 +470,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
       }
       if (mounted) {
         setState(() => _error = exception.statusCode == 400
-            ? '来源没有保存：地址只能是 http 或 https，周期不得短于 1 小时'
+            ? '来源没有保存：地址只能是 http 或 https，文章要选择 PDF 或 Word，周期不得短于 1 小时'
             : '来源没有保存');
       }
     } catch (_) {
@@ -482,23 +502,61 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
               ),
             ),
             const SizedBox(height: 16),
-            SwitchListTile(
-              value: _page,
-              onChanged: (value) => setState(() => _page = value),
-              title: const Text('页面来源'),
-              subtitle: Text(_page
-                  ? '页内链接；微博/小红书/抖音/快手/B站/爱奇艺/腾讯/优酷公开分享页'
-                  : '每行一条视频直链'),
-              contentPadding: EdgeInsets.zero,
+            DropdownButtonFormField<String>(
+              initialValue: _kind,
+              decoration: const InputDecoration(
+                labelText: '类型',
+                border: OutlineInputBorder(),
+              ),
+              items: const [
+                DropdownMenuItem(value: 'VIDEO', child: Text('视频')),
+                DropdownMenuItem(value: 'ARTICLE', child: Text('文章')),
+              ],
+              onChanged: (value) => setState(() => _kind = value ?? 'VIDEO'),
             ),
+            const SizedBox(height: 16),
+            if (_kind == 'VIDEO')
+              SwitchListTile(
+                value: _page,
+                onChanged: (value) => setState(() => _page = value),
+                title: const Text('页面来源'),
+                subtitle: Text(_page
+                    ? '页内链接；微博/小红书/抖音/快手/B站/爱奇艺/腾讯/优酷公开分享页'
+                    : '每行一条视频直链'),
+                contentPadding: EdgeInsets.zero,
+              )
+            else ...[
+              DropdownButtonFormField<String>(
+                initialValue: _documentFormat,
+                decoration: const InputDecoration(
+                  labelText: '总结后的文件',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'docx', child: Text('Word（docx）')),
+                  DropdownMenuItem(value: 'pdf', child: Text('PDF')),
+                ],
+                onChanged: (value) =>
+                    setState(() => _documentFormat = value ?? 'docx'),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '读取网页正文后入库。未配置总结服务时保存全文。同一地址再次执行会跳过，不会替换已经入库的文件。',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
             const SizedBox(height: 8),
             TextField(
               controller: _text,
-              minLines: _page ? 2 : 4,
-              maxLines: _page ? 3 : 8,
+              minLines: _kind == 'ARTICLE' || !_page ? 4 : 2,
+              maxLines: _kind == 'ARTICLE' || !_page ? 8 : 3,
               keyboardType: TextInputType.url,
               decoration: InputDecoration(
-                labelText: _page ? '页面地址' : '视频直链（每行一个）',
+                labelText: _kind == 'ARTICLE'
+                    ? '文章地址（每行一个）'
+                    : _page
+                        ? '页面地址'
+                        : '视频直链（每行一个）',
                 hintText: 'https://',
                 border: const OutlineInputBorder(),
               ),

@@ -43,12 +43,16 @@ public class SourceExecutionJobs {
     /** Hard cap for per-source parallel downloads. */
     static final int MAX_PARALLEL_DOWNLOADS = 3;
 
+    /** One article run summarizes at most this many new addresses. */
+    static final int MAX_ARTICLES = 30;
+
     private final IngestSourceRepository sources;
     private final LibraryFileRepository files;
     private final Originals originals;
     private final VideoTranscodingJobs transcoding;
     private final YtDlpShareVideos ytdlp;
     private final UnlockPlayStreamResolver unlockPlay;
+    private final ArticleIngest articles;
     private final Executor executor;
     private final int downloadConcurrency;
     private final Set<UUID> active = ConcurrentHashMap.newKeySet();
@@ -61,6 +65,7 @@ public class SourceExecutionJobs {
             VideoTranscodingJobs transcoding,
             YtDlpShareVideos ytdlp,
             UnlockPlayStreamResolver unlockPlay,
+            ArticleIngest articles,
             @Qualifier("sourceExecutionExecutor") Executor executor,
             @Value("${whaa.video.source-download-concurrency:3}") int downloadConcurrency) {
         this.sources = sources;
@@ -69,6 +74,7 @@ public class SourceExecutionJobs {
         this.transcoding = transcoding;
         this.ytdlp = ytdlp;
         this.unlockPlay = unlockPlay;
+        this.articles = articles;
         this.executor = executor;
         this.downloadConcurrency = Math.max(1, Math.min(downloadConcurrency, MAX_PARALLEL_DOWNLOADS));
     }
@@ -128,10 +134,18 @@ public class SourceExecutionJobs {
         source.start(Instant.now());
         sources.save(source);
         SourceExecutionProgress state = progress.computeIfAbsent(id, ignored -> new SourceExecutionProgress());
-        state.resolving(source.sourceText().trim());
+        if (source.kind() == SourceKind.ARTICLE) {
+            state.articleStep("", "读取文章", 0, 0);
+        } else {
+            state.resolving(source.sourceText().trim());
+        }
         logProgress(id, state);
         Object ingestLock = new Object();
         try {
+            if (source.kind() == SourceKind.ARTICLE) {
+                executeArticles(id, source, state, imported, missed, errors, resolveError);
+                return;
+            }
             String[] expandError = {null};
             List<VideoFetch> fetches = videoFetches(id, source, state, expandError);
             if (expandError[0] != null) resolveError.set(expandError[0]);
@@ -204,6 +218,76 @@ public class SourceExecutionJobs {
                 current.finish(Instant.now(), imported.get(), error);
                 sources.save(current);
             });
+        }
+    }
+
+    private void executeArticles(
+            UUID id,
+            IngestSource source,
+            SourceExecutionProgress state,
+            AtomicInteger imported,
+            List<String> missed,
+            ConcurrentLinkedQueue<String> errors,
+            AtomicReference<String> resolveError) {
+        List<String> addresses = new ArrayList<>();
+        for (String line : source.sourceText().split("\\R")) {
+            String address = line.trim();
+            if (!address.isBlank() && !addresses.contains(address)) {
+                addresses.add(address);
+            }
+        }
+        if (addresses.isEmpty()) {
+            resolveError.set("没有可入库的文章地址。");
+            return;
+        }
+        if (addresses.size() > MAX_ARTICLES) {
+            String note = "文章地址超过 " + MAX_ARTICLES + " 条，已截断。";
+            resolveError.set(note);
+            addresses = new ArrayList<>(addresses.subList(0, MAX_ARTICLES));
+        }
+        List<String> pending = new ArrayList<>();
+        for (String address : addresses) {
+            if (!source.seen(address)) {
+                pending.add(address);
+            }
+        }
+        int total = pending.size();
+        for (int i = 0; i < pending.size(); i++) {
+            if (sources.findById(id).isEmpty()) {
+                return;
+            }
+            String address = pending.get(i);
+            state.articleStep(address, articles.summarizes() ? "总结文章" : "读取文章", i, total);
+            logProgress(id, state);
+            try {
+                ArticleIngest.PreparedArticle prepared = articles.prepare(address, source.documentFormat());
+                String key = UUID.randomUUID().toString();
+                originals.put(key, prepared.body());
+                files.save(new LibraryFile(
+                        prepared.fileName(),
+                        source.directory(),
+                        Instant.now().truncatedTo(ChronoUnit.MICROS),
+                        key));
+                sources.findById(id).ifPresent(current -> {
+                    current.markIngested(address);
+                    sources.save(current);
+                });
+                imported.incrementAndGet();
+                state.articleStep(address, "已入库", i + 1, total);
+                logProgress(id, state);
+            } catch (RuntimeException ex) {
+                missed.add(address);
+                String detail = ex.getMessage();
+                if (detail == null || detail.isBlank()) {
+                    detail = "文章没有入库";
+                }
+                errors.add(detail);
+                if (ex instanceof ArticleIngestException) {
+                    log.warn("Could not ingest article {}: {}", address, detail);
+                } else {
+                    log.warn("Could not ingest article {}", address, ex);
+                }
+            }
         }
     }
 

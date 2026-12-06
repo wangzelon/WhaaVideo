@@ -100,7 +100,7 @@ watch(
         <Icon name="inbox" />
         <span class="grow">
           <span class="title">还没有来源</span>
-          <span class="sub">来源把一组视频直链或一个页面上的视频入库到选定目录。</span>
+          <span class="sub">视频来源经 yt-dlp 入库；文章来源把网页总结成 PDF 或 Word。</span>
         </span>
       </div>
       <article v-for="source in sources" :key="source.id" class="card">
@@ -108,6 +108,7 @@ watch(
           <h2>{{ source.name }}</h2>
           <span v-if="source.running" class="chip"><span class="spinner tiny" />执行中</span>
         </div>
+        <p>{{ source.kind === "ARTICLE" ? (source.documentFormat === "pdf" ? "文章 · PDF" : "文章 · Word") : source.page ? "视频 · 页面" : "视频 · 直链" }}</p>
         <p>目录：{{ source.directoryName }}</p>
         <p>{{ cycleLabel(source.cycleMinutes) }}</p>
         <p v-if="source.nextRunAt">下次执行：{{ formatInstant(source.nextRunAt) }}</p>
@@ -116,7 +117,13 @@ watch(
         </p>
         <p v-if="source.lastError" class="error-text">{{ source.lastError }}</p>
         <p v-if="source.sourceText" class="clamp">
-          {{ source.page ? `页面地址：${source.sourceText}` : source.sourceText }}
+          {{
+            source.kind === "ARTICLE"
+              ? `文章地址：${source.sourceText}`
+              : source.page
+                ? `页面地址：${source.sourceText}`
+                : source.sourceText
+          }}
         </p>
         <div class="actions">
           <button class="btn tonal" type="button" :disabled="source.running || busyId === source.id" @click="execute(source)">

@@ -54,7 +54,7 @@ const subtitle = computed(() => {
     case "accounts":
       return "创建账号，改登录名和类型，重设口令，停用或启用";
     default:
-      return "配置视频来源，手动执行并查看执行结果";
+      return "配置视频或文章来源，手动执行并查看执行结果";
   }
 });
 
@@ -127,7 +127,7 @@ onBeforeUnmount(() => {
     <section class="login-brand">
       <h1>WhaaVideo</h1>
       <p>
-        一个组织的共享影音与文档库。普通账号浏览目录、预览办公文件、播放视频并按标签搜索；管理员账号在这里维护目录与文件、配置来源并把视频抓取入库、管理谁能进入。
+        一个组织的共享影音与文档库。普通账号浏览目录、预览办公文件、播放视频并按标签搜索；管理员账号在这里维护目录与文件、配置来源并把视频或文章总结入库、管理谁能进入。
       </p>
     </section>
     <section class="login-form">

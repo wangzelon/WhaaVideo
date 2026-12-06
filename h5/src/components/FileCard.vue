@@ -25,6 +25,7 @@ const placeholder = computed(() => {
   if (props.file.watchable || props.file.videoStatus) return "play_circle";
   if (props.file.previewable) return "description";
   if (props.file.text) return "article";
+  if (props.file.html) return "code";
   return "file";
 });
 

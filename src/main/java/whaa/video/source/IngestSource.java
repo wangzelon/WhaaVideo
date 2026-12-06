@@ -4,6 +4,8 @@ import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
@@ -35,6 +37,15 @@ public class IngestSource {
     @Column(nullable = false)
     private boolean page;
 
+    /** Null on rows created before kinds existed; those are video sources. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 16)
+    private SourceKind kind;
+
+    /** {@code pdf} or {@code docx} for an article source. Unused for video. */
+    @Column(length = 8)
+    private String documentFormat;
+
     private Integer cycleMinutes;
 
     private Instant nextRunAt;
@@ -53,12 +64,21 @@ public class IngestSource {
 
     protected IngestSource() {}
 
-    public IngestSource(String name, Directory directory, String sourceText, boolean page, Integer cycleMinutes) {
+    public IngestSource(
+            String name,
+            Directory directory,
+            String sourceText,
+            boolean page,
+            Integer cycleMinutes,
+            SourceKind kind,
+            String documentFormat) {
         this.id = UUID.randomUUID();
         this.name = name;
         this.directory = directory;
         this.sourceText = sourceText;
         this.page = page;
+        this.kind = kind == null ? SourceKind.VIDEO : kind;
+        this.documentFormat = documentFormat;
         setCycleMinutes(cycleMinutes);
     }
 
@@ -67,6 +87,8 @@ public class IngestSource {
     public Directory directory() { return directory; }
     public String sourceText() { return sourceText; }
     public boolean page() { return page; }
+    public SourceKind kind() { return kind == null ? SourceKind.VIDEO : kind; }
+    public String documentFormat() { return documentFormat; }
     public Integer cycleMinutes() { return cycleMinutes; }
     public Instant nextRunAt() { return nextRunAt; }
     public boolean seen(String address) { return ingestedAddresses.contains(address); }
@@ -76,11 +98,19 @@ public class IngestSource {
     public Integer lastImportedCount() { return lastImportedCount; }
     public String lastError() { return lastError; }
 
-    public void update(String name, Directory directory, String sourceText, boolean page) {
+    public void update(
+            String name,
+            Directory directory,
+            String sourceText,
+            boolean page,
+            SourceKind kind,
+            String documentFormat) {
         this.name = name;
         this.directory = directory;
         this.sourceText = sourceText;
         this.page = page;
+        this.kind = kind == null ? SourceKind.VIDEO : kind;
+        this.documentFormat = this.kind == SourceKind.ARTICLE ? documentFormat : null;
     }
 
     public void setCycleMinutes(Integer cycleMinutes) {

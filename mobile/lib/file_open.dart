@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'html_preview_page.dart';
 import 'image_preview_page.dart';
 import 'library_file.dart';
 import 'office_preview_page.dart';
@@ -14,26 +15,33 @@ Future<void> openLibraryFile(
   required String token,
   required Future<void> Function() onUnauthorized,
 }) async {
-  if (file.image || file.text || file.previewable) {
-    final page = file.image
+  if (file.canPreview) {
+    final Widget page = file.image
         ? ImagePreviewPage(
             apiBaseUrl: apiBaseUrl,
             token: token,
             file: file,
           )
-        : file.text
-            ? TextPreviewPage(
+        : file.html
+            ? HtmlPreviewPage(
                 apiBaseUrl: apiBaseUrl,
                 token: token,
                 file: file,
                 onUnauthorized: onUnauthorized,
               )
-            : OfficePreviewPage(
-                apiBaseUrl: apiBaseUrl,
-                token: token,
-                file: file,
-                onUnauthorized: onUnauthorized,
-              );
+            : file.text
+                ? TextPreviewPage(
+                    apiBaseUrl: apiBaseUrl,
+                    token: token,
+                    file: file,
+                    onUnauthorized: onUnauthorized,
+                  )
+                : OfficePreviewPage(
+                    apiBaseUrl: apiBaseUrl,
+                    token: token,
+                    file: file,
+                    onUnauthorized: onUnauthorized,
+                  );
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(builder: (_) => page),
     );

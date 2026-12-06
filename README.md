@@ -76,7 +76,7 @@ docker compose up -d --build
 ## 改代码后，数据库会怎样
 
 - 使用 `spring.jpa.hibernate.ddl-auto=update`：**新实体会在 API 启动时自动建表 / 改列**，一般不用手写 SQL。
-- 来源一律走 yt-dlp；播放列表 / 频道单次最多入库 **100** 条。
+- 来源一律走 yt-dlp；播放列表 / 频道单次最多入库 **100** 条。文章来源读取网页正文，总结成 PDF 或 Word 后入库，单次最多 **30** 篇。
 - 若库里还留着旧的 `share_host` 表，可手工删除（应用不再使用）：
 
 ```powershell
@@ -121,7 +121,7 @@ docker compose exec api ffmpeg -version
 转码硬件：`VIDEO_TRANSCODE_HW=auto|cpu|nvenc`（默认 `auto`）。  
 要用 GPU：先 `sudo bash scripts/install-nvidia-ubuntu.sh`，再  
 `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build`（详见 [`docs/deployment.md`](docs/deployment.md)）。  
-需要登录的分享页：在网页「数据来源 → yt-dlp Cookie」上传 Netscape `cookies.txt`（Docker 卷 `api-data` 持久化）。
+需要登录的分享页：在网页「数据来源 → yt-dlp Cookie」上传 Netscape `cookies.txt`（Docker 卷 `api-data` 持久化）。文章来源不使用这份 Cookie。总结接口和 PDF 字体见 [`docs/deployment.md`](docs/deployment.md) 的 `ARTICLE_SUMMARY_*`、`ARTICLE_FONT_PATH`。
 
 ---
 

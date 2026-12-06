@@ -69,6 +69,29 @@ class SourceHttpTest {
             }
         });
         videos.createContext("/missing.mp4", exchange -> exchange.sendResponseHeaders(404, -1));
+        videos.createContext("/article", exchange -> html(exchange, """
+                <!DOCTYPE html>
+                <html><head><title>站点名</title></head><body>
+                <nav><p>首页和登录入口</p></nav>
+                <article>
+                <h1>春季培训通知</h1>
+                <p>本周五下午三点在一号会议室举行春季培训，请各部门按时参加。</p>
+                <p>培训内容包括新设备操作、安全规范和考勤说明，缺席需要提前请假。</p>
+                <p>结束后将发放讲义，并在下周一开始执行新的考勤规则。</p>
+                </article>
+                <footer><p>版权所有 保留所有权利</p></footer>
+                </body></html>
+                """));
+        videos.createContext("/english", exchange -> html(exchange, """
+                <!DOCTYPE html>
+                <html><head><title>Site</title></head><body>
+                <article>
+                <h1>Spring Training</h1>
+                <p>This Friday at three the team meets in room one for the spring training session.</p>
+                <p>The session covers equipment, safety rules, and the new attendance policy.</p>
+                </article>
+                </body></html>
+                """));
         videos.start();
     }
 
@@ -152,6 +175,83 @@ class SourceHttpTest {
     }
 
     @Test
+    @DisplayName("没写类型的来源按视频保存")
+    void aSourceWithoutAKindIsAVideoSource() {
+        String admin = tokenOf(postLogin("admin", "correct-password"));
+
+        ResponseEntity<Map<String, Object>> created =
+                postSource(admin, "来源-默认类型", address("/good.mp4"), 0, "root");
+
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(created.getBody().get("kind")).isEqualTo("VIDEO");
+        assertThat(created.getBody().get("documentFormat")).isEqualTo("");
+    }
+
+    @Test
+    @DisplayName("文章来源把网页总结成 Word 入库，同一地址再次执行不会再入库")
+    void anArticleSourceIngestsAWordSummaryOnce() throws Exception {
+        String admin = tokenOf(postLogin("admin", "correct-password"));
+        String id = idOf(postArticleSource(admin, "来源-文章", address("/article"), "docx", "root"));
+
+        assertThat(post(admin, "/sources/" + id + "/executions").getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map<String, Object> finished = waitForFinish(admin, id);
+
+        assertThat(finished.get("kind")).isEqualTo("ARTICLE");
+        assertThat(finished.get("lastImportedCount")).isEqualTo(1);
+        assertThat((String) finished.get("lastError")).isBlank();
+        assertThat(fileNames(home(admin))).contains("春季培训通知.docx");
+        Map<String, Object> stored = fileNamed(home(admin), "春季培训通知.docx");
+        assertThat(stored.get("previewable")).isEqualTo(true);
+        byte[] original = originalOf(admin, (String) stored.get("id"));
+        assertThat(new String(unzip(original, "word/document.xml"), java.nio.charset.StandardCharsets.UTF_8))
+                .contains("春季培训通知", "一号会议室")
+                .doesNotContain("版权所有");
+
+        String firstFinishedAt = (String) finished.get("lastFinishedAt");
+        assertThat(post(admin, "/sources/" + id + "/executions").getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map<String, Object> again = waitForNextFinish(admin, id, firstFinishedAt);
+        assertThat(again.get("lastImportedCount")).isEqualTo(0);
+        assertThat(fileNames(home(admin)).stream().filter("春季培训通知.docx"::equals).count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("文章来源也可以总结成 PDF")
+    void anArticleSourceCanIngestAPdf() throws Exception {
+        String admin = tokenOf(postLogin("admin", "correct-password"));
+        String id = idOf(postArticleSource(admin, "来源-英文文章", address("/english"), "pdf", "root"));
+
+        assertThat(post(admin, "/sources/" + id + "/executions").getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map<String, Object> finished = waitForFinish(admin, id);
+
+        assertThat(finished.get("lastImportedCount")).isEqualTo(1);
+        assertThat((String) finished.get("lastError")).isBlank();
+        Map<String, Object> stored = fileNamed(home(admin), "Spring Training.pdf");
+        assertThat(stored.get("previewable")).isEqualTo(true);
+        byte[] original = originalOf(admin, (String) stored.get("id"));
+        assertThat(new String(original, 0, 5, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+    }
+
+    @Test
+    @DisplayName("文章来源必须给出 http 或 https 地址，并指定 PDF 或 Word")
+    void anArticleSourceRejectsAMissingFormatAndANonHttpAddress() {
+        String admin = tokenOf(postLogin("admin", "correct-password"));
+
+        assertThat(postArticleSource(admin, "来源-缺格式", address("/article"), null, "root").getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(postArticleSource(admin, "来源-坏地址", "ftp://example.com/a", "docx", "root").getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    private static void html(com.sun.net.httpserver.HttpExchange exchange, String body) throws java.io.IOException {
+        byte[] bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+        exchange.sendResponseHeaders(200, bytes.length);
+        try (java.io.OutputStream out = exchange.getResponseBody()) {
+            out.write(bytes);
+        }
+    }
+
+    @Test
     @DisplayName("来源的周期不得短于 1 小时")
     void aCycleShorterThanAnHourIsRejected() {
         String admin = tokenOf(postLogin("admin", "correct-password"));
@@ -220,6 +320,25 @@ class SourceHttpTest {
         throw new AssertionError("来源没有在时限内执行完");
     }
 
+    private Map<String, Object> waitForNextFinish(String token, String id, String previousFinishedAt)
+            throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (System.currentTimeMillis() < deadline) {
+            for (Map<String, Object> source : sourcesOf(token)) {
+                String finishedAt = (String) source.get("lastFinishedAt");
+                if (id.equals(source.get("id"))
+                        && Boolean.FALSE.equals(source.get("running"))
+                        && finishedAt != null
+                        && !finishedAt.isEmpty()
+                        && !finishedAt.equals(previousFinishedAt)) {
+                    return source;
+                }
+            }
+            Thread.sleep(200);
+        }
+        throw new AssertionError("来源没有在时限内再次执行完");
+    }
+
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> sourcesOf(String token) {
         return (List<Map<String, Object>>) getSources(token).getBody().get("sources");
@@ -241,6 +360,23 @@ class SourceHttpTest {
         body.put("page", false);
         body.put("directoryId", directoryId);
         body.put("cycleMinutes", cycleMinutes == 0 ? null : cycleMinutes);
+        return http.exchange(
+                "/sources",
+                HttpMethod.POST,
+                new HttpEntity<>(body, headers(token, MediaType.APPLICATION_JSON)),
+                new ParameterizedTypeReference<>() {});
+    }
+
+    private ResponseEntity<Map<String, Object>> postArticleSource(
+            String token, String name, String text, String documentFormat, String directoryId) {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("name", name);
+        body.put("sourceText", text);
+        body.put("page", false);
+        body.put("kind", "ARTICLE");
+        body.put("documentFormat", documentFormat);
+        body.put("directoryId", directoryId);
+        body.put("cycleMinutes", null);
         return http.exchange(
                 "/sources",
                 HttpMethod.POST,
@@ -320,6 +456,36 @@ class SourceHttpTest {
             headers.setContentType(contentType);
         }
         return headers;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> fileNamed(ResponseEntity<Map<String, Object>> response, String name) {
+        return ((List<Map<String, Object>>) response.getBody().get("files")).stream()
+                .filter(file -> name.equals(file.get("name")))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private byte[] originalOf(String token, String id) {
+        ResponseEntity<byte[]> response = http.exchange(
+                "/files/" + id + "/original",
+                HttpMethod.GET,
+                new HttpEntity<>(headers(token, null)),
+                byte[].class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    private static byte[] unzip(byte[] zip, String name) throws Exception {
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = in.getNextEntry()) != null) {
+                if (name.equals(entry.getName())) {
+                    return in.readAllBytes();
+                }
+            }
+        }
+        throw new AssertionError("压缩包里没有 " + name);
     }
 
     @SuppressWarnings("unchecked")

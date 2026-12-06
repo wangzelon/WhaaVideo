@@ -682,7 +682,7 @@ class LibraryPageState extends State<LibraryPage> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (file.previewable || file.image || file.text)
+          if (file.canPreview)
             IconButton(
               tooltip: '预览',
               onPressed: () => openLibraryFile(

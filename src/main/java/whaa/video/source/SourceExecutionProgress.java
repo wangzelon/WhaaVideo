@@ -33,6 +33,18 @@ public final class SourceExecutionProgress {
         message = "解析地址";
     }
 
+    public void articleStep(String address, String step, int done, int total) {
+        clearDownloads();
+        phase = "article";
+        doneCount = Math.max(0, done);
+        totalCount = Math.max(0, total);
+        currentAddress = nullToEmpty(address);
+        percent = totalCount == 0 ? null : Math.min(100.0, doneCount * 100.0 / totalCount);
+        speed = "";
+        eta = "";
+        message = totalCount > 0 ? step + " " + doneCount + "/" + totalCount : step;
+    }
+
     public void expanding(String address) {
         clearDownloads();
         phase = "expanding";

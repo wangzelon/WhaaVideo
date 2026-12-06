@@ -126,6 +126,9 @@ class FileCard extends StatelessWidget {
     if (file.text) {
       return _placeholder(scheme, Icons.article_outlined);
     }
+    if (file.html) {
+      return _placeholder(scheme, Icons.html);
+    }
     return _placeholder(scheme, Icons.insert_drive_file_outlined);
   }
 

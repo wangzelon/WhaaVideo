@@ -1,11 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'image_preview_page.dart';
+import 'file_open.dart';
 import 'library_file.dart';
 import 'mobile_api.dart';
-import 'office_preview_page.dart';
-import 'text_preview_page.dart';
-import 'video_playback_page.dart';
 
 class FileSearchPage extends StatefulWidget {
   const FileSearchPage({
@@ -70,41 +67,13 @@ class _FileSearchPageState extends State<FileSearchPage> {
     }
   }
 
-  Future<void> _openPreview(LibraryFile file) async {
-    final page = file.image
-        ? ImagePreviewPage(
-            apiBaseUrl: widget.apiBaseUrl,
-            token: widget.token,
-            file: file,
-          )
-        : file.text
-            ? TextPreviewPage(
-                apiBaseUrl: widget.apiBaseUrl,
-                token: widget.token,
-                file: file,
-                onUnauthorized: widget.onUnauthorized,
-              )
-            : OfficePreviewPage(
-                apiBaseUrl: widget.apiBaseUrl,
-                token: widget.token,
-                file: file,
-                onUnauthorized: widget.onUnauthorized,
-              );
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => page),
-    );
-  }
-
-  Future<void> _playVideo(LibraryFile file) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => VideoPlaybackPage(
+  Future<void> _open(LibraryFile file) => openLibraryFile(
+        context,
+        file: file,
         apiBaseUrl: widget.apiBaseUrl,
         token: widget.token,
-        file: file,
         onUnauthorized: widget.onUnauthorized,
-      ),
-    ));
-  }
+      );
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -166,16 +135,16 @@ class _FileSearchPageState extends State<FileSearchPage> {
 
   Widget _fileTile(LibraryFile file) {
     final actions = <Widget>[
-      if (file.previewable || file.image || file.text)
+      if (file.canPreview)
         IconButton(
           tooltip: '预览',
-          onPressed: () => _openPreview(file),
+          onPressed: () => _open(file),
           icon: const Icon(Icons.visibility_outlined),
         ),
       if (file.watchable)
         IconButton(
           tooltip: '播放',
-          onPressed: () => _playVideo(file),
+          onPressed: () => _open(file),
           icon: const Icon(Icons.play_circle_outline),
         ),
     ];

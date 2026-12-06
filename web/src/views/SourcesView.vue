@@ -12,6 +12,8 @@ interface SourceForm {
   name: string;
   sourceText: string;
   page: boolean;
+  kind: "VIDEO" | "ARTICLE";
+  documentFormat: "pdf" | "docx";
   cycleHours: string | number;
   directoryId: string;
   directoryName: string;
@@ -49,10 +51,27 @@ function blankForm(): SourceForm {
     name: "",
     sourceText: "",
     page: false,
+    kind: "VIDEO",
+    documentFormat: "docx",
     cycleHours: "",
     directoryId: "root",
     directoryName: "根目录",
   };
+}
+
+function kindOf(source: SourceItem): "VIDEO" | "ARTICLE" {
+  return source.kind === "ARTICLE" ? "ARTICLE" : "VIDEO";
+}
+
+function formatOf(source: SourceItem): "pdf" | "docx" {
+  return source.documentFormat === "pdf" ? "pdf" : "docx";
+}
+
+function kindLabel(source: SourceItem): string {
+  if (kindOf(source) === "ARTICLE") {
+    return formatOf(source) === "pdf" ? "文章 · PDF" : "文章 · Word";
+  }
+  return source.page ? "视频 · 页面" : "视频 · 直链";
 }
 
 function messageOf(caught: unknown, fallback: string): string {
@@ -203,6 +222,8 @@ function openEdit(source: SourceItem): void {
     name: source.name,
     sourceText: source.sourceText,
     page: source.page,
+    kind: kindOf(source),
+    documentFormat: formatOf(source),
     cycleHours: source.cycleMinutes ? String(source.cycleMinutes / 60) : "",
     directoryId: source.directoryId,
     directoryName: source.directoryName,
@@ -219,12 +240,13 @@ function choseDirectory(choice: { id: string; name: string }): void {
 async function save(): Promise<void> {
   const name = form.value.name.trim();
   const sourceText = form.value.sourceText.trim();
+  const article = form.value.kind === "ARTICLE";
   if (!name) {
     error.value = "请填写来源名称";
     return;
   }
   if (!sourceText) {
-    error.value = "请填写页面地址或视频直链";
+    error.value = article ? "请填写文章地址，每行一个" : "请填写页面地址或视频直链";
     return;
   }
   const rawHours = String(form.value.cycleHours).trim();
@@ -236,7 +258,9 @@ async function save(): Promise<void> {
   const body = {
     name,
     sourceText,
-    page: form.value.page,
+    page: article ? false : form.value.page,
+    kind: form.value.kind,
+    documentFormat: article ? form.value.documentFormat : null,
     directoryId: form.value.directoryId,
     cycleMinutes: hours === null ? null : Math.round(hours * 60),
   };
@@ -255,7 +279,7 @@ async function save(): Promise<void> {
   } catch (caught) {
     error.value =
       caught instanceof ApiError && caught.status === 400
-        ? "来源没有保存：地址只能是 http 或 https，周期不得短于 1 小时"
+        ? "来源没有保存：地址只能是 http 或 https，文章要选择 PDF 或 Word，周期不得短于 1 小时"
         : messageOf(caught, "来源没有保存");
     editorOpen.value = false;
   } finally {
@@ -335,7 +359,7 @@ void loadCookies();
             <tr v-for="source in sources" :key="source.id">
               <td class="name">
                 {{ source.name }}
-                <div class="muted small">{{ source.page ? "页面来源" : "直链来源" }}</div>
+                <div class="muted small">{{ kindLabel(source) }}</div>
               </td>
               <td>{{ source.directoryName }}</td>
               <td>{{ cycleLabel(source) }}</td>
@@ -437,10 +461,10 @@ void loadCookies();
         </table>
       </div>
       <p v-else-if="!loading" class="empty">
-        还没有来源。来源把页面、列表或视频地址经 yt-dlp 入库到选定目录。
+        还没有来源。视频来源经 yt-dlp 入库；文章来源读取网页正文，总结成 PDF 或 Word 后入库。
       </p>
       <p class="muted small">
-        全部地址经 yt-dlp 解析；播放列表/频道每次最多入库 100 条。一个来源点一次「执行」会依次处理其中全部地址，执行中不能重复点；不同来源可并行（默认最多 5
+        视频地址经 yt-dlp 解析；播放列表/频道每次最多入库 100 条。文章来源每行一个网页，读出正文后总结成 PDF 或 Word，同一次最多 30 篇；同一地址不会重复入库，也不会替换已经入库的文件。一个来源点一次「执行」会依次处理其中全部地址，执行中不能重复点；不同来源可并行（默认最多 5
         个，可用 SOURCE_EXECUTION_CONCURRENCY 调整）。来源保存后不会自动执行；周期从一次执行的开始时间算起，最短 1
         小时。删除来源不会删除已经入库的文件。
       </p>
@@ -454,7 +478,7 @@ void loadCookies();
     </header>
     <div class="panel-body stack">
       <p class="muted small">
-        上传 Netscape 格式的 cookies.txt，供需要登录的公开分享页使用（如部分小红书链接）。Cookie
+        上传 Netscape 格式的 cookies.txt，供视频来源里需要登录的公开分享页使用（如部分小红书链接）。文章来源不使用这份 Cookie。Cookie
         等同登录态，有封号风险；过期后请重新导出上传。付费墙与 DRM 仍不支持。
       </p>
       <p>
@@ -498,18 +522,41 @@ void loadCookies();
         <span>来源名称</span>
         <input v-model="form.name" autofocus />
       </label>
-      <label class="field-inline">
+      <label class="field">
+        <span>类型</span>
+        <select v-model="form.kind">
+          <option value="VIDEO">视频</option>
+          <option value="ARTICLE">文章</option>
+        </select>
+      </label>
+      <label v-if="form.kind === 'VIDEO'" class="field-inline">
         <input v-model="form.page" type="checkbox" />
         <span>页面来源（单个视频、分享页或播放列表；经 yt-dlp，列表最多 100 条）</span>
       </label>
+      <label v-else class="field">
+        <span>总结后的文件</span>
+        <select v-model="form.documentFormat">
+          <option value="docx">Word（docx）</option>
+          <option value="pdf">PDF</option>
+        </select>
+      </label>
       <label class="field">
-        <span>{{ form.page ? "页面地址" : "视频地址（每行一个，经 yt-dlp）" }}</span>
+        <span>{{
+          form.kind === "ARTICLE"
+            ? "文章地址（每行一个）"
+            : form.page
+              ? "页面地址"
+              : "视频地址（每行一个，经 yt-dlp）"
+        }}</span>
         <textarea
           v-model="form.sourceText"
-          :rows="form.page ? 2 : 5"
+          :rows="form.kind === 'ARTICLE' || !form.page ? 5 : 2"
           placeholder="https://"
         ></textarea>
       </label>
+      <p v-if="form.kind === 'ARTICLE'" class="muted small">
+        读取网页正文后入库。未配置总结服务时保存全文；配置 ARTICLE_SUMMARY_BASE_URL 后改用该接口生成摘要。生成 PDF 需要中文字体。同一地址再次执行会跳过。
+      </p>
       <div class="row" style="align-items: flex-end">
         <label class="field" style="flex: 1 1 12rem">
           <span>重复执行间隔（小时，留空表示不重复）</span>
