@@ -204,7 +204,7 @@ class SourceHttpTest {
         assertThat(stored.get("previewable")).isEqualTo(true);
         byte[] original = originalOf(admin, (String) stored.get("id"));
         assertThat(new String(unzip(original, "word/document.xml"), java.nio.charset.StandardCharsets.UTF_8))
-                .contains("春季培训通知", "一号会议室")
+                .contains("春季培训通知", "一号会议室", "本文保存的是读取到的网页正文。")
                 .doesNotContain("版权所有");
 
         String firstFinishedAt = (String) finished.get("lastFinishedAt");
@@ -229,6 +229,32 @@ class SourceHttpTest {
         assertThat(stored.get("previewable")).isEqualTo(true);
         byte[] original = originalOf(admin, (String) stored.get("id"));
         assertThat(new String(original, 0, 5, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+    }
+
+    @Test
+    @DisplayName("文章来源一次最多入库 30 个新地址，其余留到下次")
+    void anArticleRunKeepsOnlyThirtyNewAddresses() throws Exception {
+        String admin = tokenOf(postLogin("admin", "correct-password"));
+        StringBuilder text = new StringBuilder();
+        for (int i = 1; i <= 31; i++) {
+            if (i > 1) {
+                text.append('\n');
+            }
+            text.append(address("/english?n=" + i));
+        }
+        String id = idOf(postArticleSource(admin, "来源-三十一篇", text.toString(), "docx", "root"));
+
+        assertThat(post(admin, "/sources/" + id + "/executions").getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map<String, Object> finished = waitForFinish(admin, id);
+
+        assertThat(finished.get("lastImportedCount")).isEqualTo(30);
+        assertThat((String) finished.get("lastError")).contains("已截断");
+
+        String firstFinishedAt = (String) finished.get("lastFinishedAt");
+        assertThat(post(admin, "/sources/" + id + "/executions").getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map<String, Object> again = waitForNextFinish(admin, id, firstFinishedAt);
+        assertThat(again.get("lastImportedCount")).isEqualTo(1);
+        assertThat((String) again.get("lastError")).isBlank();
     }
 
     @Test

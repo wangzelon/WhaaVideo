@@ -244,17 +244,16 @@ public class SourceExecutionJobs {
             resolveError.set("没有可入库的文章地址。");
             return;
         }
-        if (addresses.size() > MAX_ARTICLES) {
-            String note = "文章地址超过 " + MAX_ARTICLES + " 条，已截断。";
-            resolveError.set(note);
-            addresses = new ArrayList<>(addresses.subList(0, MAX_ARTICLES));
-        }
         Set<String> already = ingested.existing(id, addresses);
         List<String> pending = new ArrayList<>();
         for (String address : addresses) {
             if (!already.contains(address)) {
                 pending.add(address);
             }
+        }
+        if (pending.size() > MAX_ARTICLES) {
+            resolveError.set("新文章地址超过 " + MAX_ARTICLES + " 条，已截断。");
+            pending = new ArrayList<>(pending.subList(0, MAX_ARTICLES));
         }
         int total = pending.size();
         for (int i = 0; i < pending.size(); i++) {
