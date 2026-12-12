@@ -1,6 +1,7 @@
 package whaa.video.file;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,6 +34,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import whaa.video.directory.Directory;
 import whaa.video.directory.DirectoryRepository;
 import whaa.video.login.LoginToken;
@@ -152,7 +154,7 @@ public class FileController {
     }
 
     @GetMapping("/files/{id}/playback/{asset}")
-    public ResponseEntity<byte[]> playbackAsset(@PathVariable UUID id, @PathVariable String asset) {
+    public ResponseEntity<StreamingResponseBody> playbackAsset(@PathVariable UUID id, @PathVariable String asset) {
         LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!file.video() || !file.watchable()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -160,36 +162,25 @@ public class FileController {
         if (!asset.matches("index\\.m3u8|segment-[0-9]{5,}\\.ts|poster\\.jpg")) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+        MediaType contentType = asset.endsWith(".m3u8")
+                ? MediaType.parseMediaType("application/vnd.apple.mpegurl")
+                : asset.endsWith(".jpg")
+                        ? MediaType.IMAGE_JPEG
+                        : MediaType.parseMediaType("video/mp2t");
+        // TS segments are immutable per ingest; allow short private cache so the
+        // player can refill the forward buffer at full network speed on retries/seeks.
+        CacheControl cache = asset.endsWith(".ts")
+                ? CacheControl.maxAge(Duration.ofHours(6)).cachePrivate()
+                : asset.endsWith(".jpg")
+                        ? CacheControl.maxAge(Duration.ofDays(7)).cachePrivate()
+                        : CacheControl.noCache().cachePrivate();
         try {
-            MediaType contentType = asset.endsWith(".m3u8")
-                    ? MediaType.parseMediaType("application/vnd.apple.mpegurl")
-                    : asset.endsWith(".jpg")
-                            ? MediaType.IMAGE_JPEG
-                            : MediaType.parseMediaType("video/mp2t");
-            // TS segments are immutable per ingest; allow short private cache so the
-            // player can refill the forward buffer at full network speed on retries/seeks.
-            CacheControl cache = asset.endsWith(".ts")
-                    ? CacheControl.maxAge(Duration.ofHours(6)).cachePrivate()
-                    : asset.endsWith(".jpg")
-                            ? CacheControl.maxAge(Duration.ofDays(7)).cachePrivate()
-                            : CacheControl.noCache().cachePrivate();
-            byte[] body;
+            return stream(file.playbackKey() + asset, contentType, cache, null, null);
+        } catch (ResponseStatusException missing) {
             if ("poster.jpg".equals(asset)) {
-                // ensurePoster reads an existing object or builds one from the original.
-                body = transcoding.ensurePoster(file);
-                if (body == null) {
-                    throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-                }
-            } else {
-                body = originals.get(file.playbackKey() + asset);
+                transcoding.schedulePoster(file);
             }
-            return ResponseEntity.ok()
-                    .contentType(contentType)
-                    .cacheControl(cache)
-                    .header("X-Content-Type-Options", "nosniff")
-                    .body(body);
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw missing;
         }
     }
 
@@ -200,57 +191,54 @@ public class FileController {
      * sandbox policy so a page opened on its own cannot use this origin.
      */
     @GetMapping("/files/{id}/inline")
-    public ResponseEntity<byte[]> inline(@PathVariable UUID id) {
+    public ResponseEntity<StreamingResponseBody> inline(@PathVariable UUID id) {
         LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         String extension = file.contentExtension();
         if (!FileFormats.image(extension) && !FileFormats.text(extension) && !FileFormats.html(extension)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        byte[] body;
+        boolean html = FileFormats.html(extension);
+        String disposition = ContentDisposition.inline()
+                .filename(file.name(), StandardCharsets.UTF_8)
+                .build()
+                .toString();
+        HttpHeaders extra = new HttpHeaders();
+        if (html) {
+            extra.add("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups");
+            extra.add("Referrer-Policy", "no-referrer");
+        }
         try {
-            body = originals.get(file.objectKey());
+            return stream(
+                    file.objectKey(),
+                    html ? MediaType.TEXT_HTML : MediaType.parseMediaType(FileFormats.mimeType(extension)),
+                    CacheControl.noStore(),
+                    disposition,
+                    extra);
+        } catch (ResponseStatusException ex) {
+            throw ex;
         } catch (RuntimeException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        boolean html = FileFormats.html(extension);
-        var response = ResponseEntity.ok()
-                .contentType(html ? MediaType.TEXT_HTML : MediaType.parseMediaType(FileFormats.mimeType(extension)))
-                .header(
-                        HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.inline()
-                                .filename(file.name(), StandardCharsets.UTF_8)
-                                .build()
-                                .toString())
-                .cacheControl(CacheControl.noStore())
-                .header("X-Content-Type-Options", "nosniff");
-        if (html) {
-            response = response
-                    .header("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups")
-                    .header("Referrer-Policy", "no-referrer");
-        }
-        return response.body(body);
     }
 
     @GetMapping("/files/{id}/original")
-    public ResponseEntity<byte[]> original(@PathVariable UUID id) {
+    public ResponseEntity<StreamingResponseBody> original(@PathVariable UUID id) {
         LibraryFile file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        byte[] body;
         try {
-            body = originals.get(file.objectKey());
+            return stream(
+                    file.objectKey(),
+                    MediaType.parseMediaType(FileFormats.mimeType(file.contentExtension())),
+                    CacheControl.noStore(),
+                    ContentDisposition.attachment()
+                            .filename(file.name(), StandardCharsets.UTF_8)
+                            .build()
+                            .toString(),
+                    null);
+        } catch (ResponseStatusException ex) {
+            throw ex;
         } catch (RuntimeException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(FileFormats.mimeType(file.contentExtension())))
-                .header(
-                        HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment()
-                                .filename(file.name(), StandardCharsets.UTF_8)
-                                .build()
-                                .toString())
-                .cacheControl(CacheControl.noStore())
-                .header("X-Content-Type-Options", "nosniff")
-                .body(body);
     }
 
     @PatchMapping("/files/{id}")
@@ -294,6 +282,47 @@ public class FileController {
     public record ChangeFile(String name, String directoryId) {}
 
     public record WriteTags(List<String> tags) {}
+
+    private ResponseEntity<StreamingResponseBody> stream(
+            String key, MediaType contentType, CacheControl cache, String contentDisposition, HttpHeaders extra) {
+        Originals.StoredObject stored;
+        try {
+            stored = originals.open(key);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        try {
+            ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
+                    .contentType(contentType)
+                    .cacheControl(cache)
+                    .header("X-Content-Type-Options", "nosniff");
+            if (stored.length() >= 0) {
+                builder.contentLength(stored.length());
+            }
+            if (contentDisposition != null) {
+                builder.header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition);
+            }
+            if (extra != null) {
+                extra.forEach((name, values) -> values.forEach(value -> builder.header(name, value)));
+            }
+            return builder.body(output -> {
+                try (InputStream in = stored.body()) {
+                    in.transferTo(output);
+                }
+            });
+        } catch (RuntimeException ex) {
+            closeQuietly(stored);
+            throw ex;
+        }
+    }
+
+    private static void closeQuietly(Originals.StoredObject stored) {
+        try {
+            stored.close();
+        } catch (IOException ignored) {
+            // The response is already failing.
+        }
+    }
 
     private Directory directory(UUID directoryId) {
         if (directoryId == null) {

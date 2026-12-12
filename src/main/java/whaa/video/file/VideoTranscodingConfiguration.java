@@ -22,6 +22,18 @@ class VideoTranscodingConfiguration {
         return executor;
     }
 
+    @Bean(name = "videoPosterExecutor")
+    ThreadPoolTaskExecutor videoPosterExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("video-poster-");
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        return executor;
+    }
+
     @Bean(name = "sourceExecutionExecutor")
     ThreadPoolTaskExecutor sourceExecutionExecutor(
             @Value("${whaa.video.source-execution-concurrency:5}") int concurrency) {

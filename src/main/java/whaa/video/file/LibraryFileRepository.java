@@ -24,8 +24,6 @@ public interface LibraryFileRepository extends JpaRepository<LibraryFile, UUID> 
     int markVideoFailed(
             @Param("id") UUID id, @Param("status") VideoStatus status, @Param("error") String error);
 
-    List<LibraryFile> findAllByOrderByIngestedAtDesc();
-
     org.springframework.data.domain.Page<LibraryFile> findAllByOrderByIngestedAtDesc(
             org.springframework.data.domain.Pageable pageable);
 
@@ -37,13 +35,21 @@ public interface LibraryFileRepository extends JpaRepository<LibraryFile, UUID> 
     @Query("select distinct t from LibraryFile f join f.tags t order by t")
     List<String> tagsInUse();
 
-    @Query("""
+    @Query(
+            value = """
             select f from LibraryFile f
             where lower(f.name) like lower(concat('%', :text, '%')) escape '\\'
                or exists (
                     select tagged from LibraryFile tagged join tagged.tags tag
                     where tagged = f and lower(tag) like lower(concat('%', :text, '%')) escape '\\')
-            order by f.ingestedAt desc
+            """,
+            countQuery = """
+            select count(f) from LibraryFile f
+            where lower(f.name) like lower(concat('%', :text, '%')) escape '\\'
+               or exists (
+                    select tagged from LibraryFile tagged join tagged.tags tag
+                    where tagged = f and lower(tag) like lower(concat('%', :text, '%')) escape '\\')
             """)
-    List<LibraryFile> search(@Param("text") String text);
+    org.springframework.data.domain.Page<LibraryFile> search(
+            @Param("text") String text, org.springframework.data.domain.Pageable pageable);
 }

@@ -46,7 +46,7 @@ class FileHttpTest {
         assertThat(uploaded.getBody().get("name")).isEqualTo("notes.zip");
         assertThat(uploaded.getBody().get("previewable")).isEqualTo(false);
         assertThat(uploaded.getBody().get("watchable")).isEqualTo(false);
-        assertThat(fileNames(home(admin))).contains("notes.zip");
+        assertThat(fileNames(library(admin))).contains("notes.zip");
         assertThat(fileNames(openDirectory(admin, directoryId))).containsExactly("notes.zip");
     }
 
@@ -73,7 +73,7 @@ class FileHttpTest {
         Thread.sleep(50);
         upload(admin, laterDirectory, "later.txt", "new");
 
-        List<String> names = fileNames(home(admin));
+        List<String> names = fileNames(library(admin));
         assertThat(names.indexOf("later.txt")).isLessThan(names.indexOf("earlier.txt"));
     }
 
@@ -85,7 +85,7 @@ class FileHttpTest {
         ResponseEntity<Map<String, Object>> uploaded = upload(admin, null, "root.txt", "root");
 
         assertThat(uploaded.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        assertThat(fileNames(home(admin))).contains("root.txt");
+        assertThat(fileNames(library(admin))).contains("root.txt");
         assertThat(directoryNames(home(admin))).doesNotContain("根目录");
     }
 
@@ -97,9 +97,9 @@ class FileHttpTest {
         postAccount(admin, "viewer", "initial-password", "ORDINARY");
         String viewer = tokenOf(postLogin("viewer", "initial-password"));
 
-        assertThat(fileNames(home(viewer))).contains("visible.txt");
+        assertThat(fileNames(library(viewer))).contains("visible.txt");
         assertThat(upload(viewer, null, "hidden.txt", "no").getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(fileNames(home(viewer))).doesNotContain("hidden.txt");
+        assertThat(fileNames(library(viewer))).doesNotContain("hidden.txt");
     }
 
     private ResponseEntity<Map<String, Object>> upload(
@@ -125,6 +125,13 @@ class FileHttpTest {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(token);
         return http.exchange("/home", HttpMethod.GET, new HttpEntity<>(headers), new ParameterizedTypeReferenceMap());
+    }
+
+    private ResponseEntity<Map<String, Object>> library(String token) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        return http.exchange(
+                "/files?size=200", HttpMethod.GET, new HttpEntity<>(headers), new ParameterizedTypeReferenceMap());
     }
 
     private ResponseEntity<Map<String, Object>> openDirectory(String token, String id) {

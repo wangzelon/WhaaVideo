@@ -16,9 +16,26 @@ public interface Originals {
 
     byte[] get(String key);
 
+    /**
+     * Opens the stored bytes so a response can write them through without
+     * holding the whole object in memory. The caller closes the stream.
+     * A missing key throws {@link IllegalArgumentException}.
+     */
+    StoredObject open(String key);
+
+    boolean exists(String key);
+
     void copyTo(String key, Path destination) throws IOException;
 
     void remove(String key);
 
     void removePrefix(String prefix);
+
+    /** A stored object ready to stream. {@code length} is -1 when the store does not know it. */
+    record StoredObject(long length, InputStream body) implements AutoCloseable {
+        @Override
+        public void close() throws IOException {
+            body.close();
+        }
+    }
 }

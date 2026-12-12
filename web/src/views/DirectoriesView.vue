@@ -19,6 +19,7 @@ interface DirectoryTarget {
 const path = ref<DirectoryItem[]>([]);
 const children = ref<DirectoryItem[]>([]);
 const files = ref<LibraryFile[]>([]);
+const fileTotal = ref(0);
 const loading = ref(false);
 const busy = ref(false);
 const error = ref("");
@@ -41,10 +42,11 @@ async function load(): Promise<void> {
   error.value = "";
   try {
     const level = opened.value
-      ? await api.get<Level>(`/directories/${opened.value.id}`)
-      : await api.get<Level>("/directories/root");
+      ? await api.get<Level>(`/directories/${opened.value.id}?size=200`)
+      : await api.get<Level>("/directories/root?size=200");
     children.value = level.directories;
     files.value = level.files;
+    fileTotal.value = level.total ?? level.files.length;
   } catch (caught) {
     error.value = messageOf(caught, "目录没有加载");
   } finally {
@@ -276,7 +278,7 @@ void load();
       </div>
 
       <div>
-        <h3 class="section-title">这一层的文件（{{ files.length }}）</h3>
+        <h3 class="section-title">这一层的文件（{{ fileTotal }}）</h3>
         <div v-if="files.length" class="table-wrap">
           <table class="table">
             <thead>
@@ -304,6 +306,9 @@ void load();
           </table>
         </div>
         <p v-else-if="!loading" class="empty">这一层还没有文件</p>
+        <p v-if="fileTotal > files.length" class="muted">
+          这里只列出前 {{ files.length }} 个，其余请用「在资源库里看这一层」。
+        </p>
       </div>
     </div>
   </section>

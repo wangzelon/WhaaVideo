@@ -138,7 +138,8 @@ class SearchHttpTest {
     }
 
     private ResponseEntity<Map<String, Object>> home(String token) {
-        return http.exchange("/home", HttpMethod.GET, new HttpEntity<>(headers(token, null)), new ParameterizedTypeReference<>() {});
+        return http.exchange(
+                "/files?size=200", HttpMethod.GET, new HttpEntity<>(headers(token, null)), new ParameterizedTypeReference<>() {});
     }
 
     private ResponseEntity<Map<String, Object>> openDirectory(String token, String id) {

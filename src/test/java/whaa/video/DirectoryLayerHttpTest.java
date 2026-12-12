@@ -82,7 +82,7 @@ class DirectoryLayerHttpTest {
         assertThat(fileNames(openDirectory(admin, source))).doesNotContain("renamed.txt");
         assertThat(directoryNames(openDirectory(admin, target))).contains("移出");
         assertThat(directoryNames(home(admin))).doesNotContain("移出");
-        List<String> homeIds = fileIds(home(admin));
+        List<String> homeIds = fileIds(library(admin));
         assertThat(homeIds.indexOf(laterId)).isLessThan(homeIds.indexOf(fileId));
         assertThat(patch(admin, "/directories/" + target, Map.of("parentId", source)).getStatusCode())
                 .isEqualTo(HttpStatus.CONFLICT);
@@ -102,7 +102,7 @@ class DirectoryLayerHttpTest {
         assertThat(deleted.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(openDirectory(admin, top).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(openDirectory(admin, child).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(fileIds(home(admin))).doesNotContain(fileId);
+        assertThat(fileIds(library(admin))).doesNotContain(fileId);
     }
 
     @Test
@@ -128,7 +128,7 @@ class DirectoryLayerHttpTest {
 
         assertThat(delete(admin, "/files/" + fileId).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(fileIds(openDirectory(admin, directory))).doesNotContain(fileId);
-        assertThat(fileIds(home(admin))).doesNotContain(fileId);
+        assertThat(fileIds(library(admin))).doesNotContain(fileId);
     }
 
     @Test
@@ -159,7 +159,7 @@ class DirectoryLayerHttpTest {
         String nested = idOf(postDirectory(admin, "路径-下层", top));
         upload(admin, nested, "nested-path.txt", "path");
 
-        Map<String, Object> listed = fileNamed(home(admin), "nested-path.txt");
+        Map<String, Object> listed = fileNamed(library(admin), "nested-path.txt");
 
         assertThat(listed.get("directoryId")).isEqualTo(nested);
         assertThat(listed.get("directoryName")).isEqualTo("路径-下层");
@@ -184,7 +184,7 @@ class DirectoryLayerHttpTest {
         assertThat(root.getBody().get("name")).isEqualTo("根目录");
         assertThat(fileNames(root)).contains("root-only.txt").doesNotContain("inside-only.txt");
         assertThat(directoryNames(root)).contains("根-里层");
-        assertThat(fileNames(home(admin))).contains("root-only.txt", "inside-only.txt");
+        assertThat(fileNames(library(admin))).contains("root-only.txt", "inside-only.txt");
     }
 
     @Test
@@ -264,6 +264,11 @@ class DirectoryLayerHttpTest {
 
     private ResponseEntity<Map<String, Object>> home(String token) {
         return http.exchange("/home", HttpMethod.GET, new HttpEntity<>(headers(token, null)), new ParameterizedTypeReference<>() {});
+    }
+
+    private ResponseEntity<Map<String, Object>> library(String token) {
+        return http.exchange(
+                "/files?size=200", HttpMethod.GET, new HttpEntity<>(headers(token, null)), new ParameterizedTypeReference<>() {});
     }
 
     private ResponseEntity<Map<String, Object>> openDirectory(String token, String id) {

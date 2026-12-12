@@ -24,6 +24,9 @@ export interface Level {
   name?: string;
   files: LibraryFile[];
   directories: DirectoryItem[];
+  total?: number;
+  page?: number;
+  size?: number;
 }
 
 export interface OnlyOfficeConfigResponse {

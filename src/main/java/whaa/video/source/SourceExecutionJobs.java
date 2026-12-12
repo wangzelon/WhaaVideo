@@ -53,6 +53,7 @@ public class SourceExecutionJobs {
     private final YtDlpShareVideos ytdlp;
     private final UnlockPlayStreamResolver unlockPlay;
     private final ArticleIngest articles;
+    private final IngestedAddresses ingested;
     private final Executor executor;
     private final int downloadConcurrency;
     private final Set<UUID> active = ConcurrentHashMap.newKeySet();
@@ -66,6 +67,7 @@ public class SourceExecutionJobs {
             YtDlpShareVideos ytdlp,
             UnlockPlayStreamResolver unlockPlay,
             ArticleIngest articles,
+            IngestedAddresses ingested,
             @Qualifier("sourceExecutionExecutor") Executor executor,
             @Value("${whaa.video.source-download-concurrency:3}") int downloadConcurrency) {
         this.sources = sources;
@@ -75,6 +77,7 @@ public class SourceExecutionJobs {
         this.ytdlp = ytdlp;
         this.unlockPlay = unlockPlay;
         this.articles = articles;
+        this.ingested = ingested;
         this.executor = executor;
         this.downloadConcurrency = Math.max(1, Math.min(downloadConcurrency, MAX_PARALLEL_DOWNLOADS));
     }
@@ -154,9 +157,10 @@ public class SourceExecutionJobs {
                         ? "没有解析到可入库的视频：" + source.sourceText().trim()
                         : "没有可入库的视频地址。");
             }
+            Set<String> already = ingested.existing(id, fetches.stream().map(VideoFetch::address).toList());
             List<VideoFetch> pending = new ArrayList<>();
             for (VideoFetch fetch : fetches) {
-                if (!source.seen(fetch.address())) pending.add(fetch);
+                if (!already.contains(fetch.address())) pending.add(fetch);
             }
             int total = pending.size();
             if (total == 0) {
@@ -245,9 +249,10 @@ public class SourceExecutionJobs {
             resolveError.set(note);
             addresses = new ArrayList<>(addresses.subList(0, MAX_ARTICLES));
         }
+        Set<String> already = ingested.existing(id, addresses);
         List<String> pending = new ArrayList<>();
         for (String address : addresses) {
-            if (!source.seen(address)) {
+            if (!already.contains(address)) {
                 pending.add(address);
             }
         }
@@ -268,10 +273,9 @@ public class SourceExecutionJobs {
                         source.directory(),
                         Instant.now().truncatedTo(ChronoUnit.MICROS),
                         key));
-                sources.findById(id).ifPresent(current -> {
-                    current.markIngested(address);
-                    sources.save(current);
-                });
+                if (sources.existsById(id)) {
+                    ingested.mark(id, address);
+                }
                 imported.incrementAndGet();
                 state.articleStep(address, "已入库", i + 1, total);
                 logProgress(id, state);
@@ -344,10 +348,9 @@ public class SourceExecutionJobs {
                         source.directory(),
                         Instant.now().truncatedTo(ChronoUnit.MICROS),
                         key));
-                sources.findById(id).ifPresent(current -> {
-                    current.markIngested(fetch.address());
-                    sources.save(current);
-                });
+                if (sources.existsById(id)) {
+                    ingested.mark(id, fetch.address());
+                }
             }
             if (file.video()) transcoding.queue(file.id());
             imported.incrementAndGet();

@@ -54,21 +54,34 @@ async function load(reset: boolean): Promise<void> {
   }
 }
 
-async function search(): Promise<void> {
+async function search(reset: boolean): Promise<void> {
   const text = query.value.trim();
   if (!text) {
     await load(true);
     return;
   }
-  loading.value = true;
-  error.value = "";
-  searching.value = true;
-  hasMore.value = false;
+  if (reset) {
+    if (loading.value) return;
+    loading.value = true;
+    error.value = "";
+    searching.value = true;
+    page.value = 0;
+    hasMore.value = true;
+  } else {
+    if (loadingMore.value || !hasMore.value || loading.value) return;
+    loadingMore.value = true;
+  }
+  const nextPage = reset ? 0 : page.value + 1;
   try {
-    const result = await api.get(`/search?text=${encodeURIComponent(text)}`);
-    const found = asRecords(result.files).map(asFile);
-    files.value = found;
-    total.value = found.length;
+    const result = await api.get(
+      `/search?text=${encodeURIComponent(text)}&page=${nextPage}&size=${pageSize}`,
+    );
+    const batch = asRecords(result.files).map(asFile);
+    total.value = Number(result.total ?? 0) || 0;
+    files.value = reset ? batch : [...files.value, ...batch];
+    page.value = nextPage;
+    hasMore.value = files.value.length < total.value && batch.length > 0;
+    error.value = "";
   } catch (caught) {
     if (isExpired(caught)) {
       await expireSession();
@@ -77,6 +90,7 @@ async function search(): Promise<void> {
     error.value = failureMessage(caught);
   } finally {
     loading.value = false;
+    loadingMore.value = false;
   }
 }
 
@@ -87,8 +101,10 @@ function scrollElement(): HTMLElement | null {
 
 function onScroll(): void {
   const element = scrollElement();
-  if (!element || element.clientHeight === 0 || !hasMore.value || loading.value || loadingMore.value || searching.value) return;
-  if (element.scrollTop + element.clientHeight >= element.scrollHeight - 240) void load(false);
+  if (!element || element.clientHeight === 0 || !hasMore.value || loading.value || loadingMore.value) return;
+  if (element.scrollTop + element.clientHeight >= element.scrollHeight - 240) {
+    void (searching.value ? search(false) : load(false));
+  }
 }
 
 async function refresh(): Promise<void> {
@@ -120,22 +136,22 @@ onUnmounted(() => scrollElement()?.removeEventListener("scroll", onScroll));
           type="search"
           placeholder="搜索文件名或标签"
           enterkeyhint="search"
-          @keydown.enter.prevent="search"
+          @keydown.enter.prevent="search(true)"
         />
       </label>
-      <button class="btn filled" type="button" :disabled="loading" @click="search">搜索</button>
+      <button class="btn filled" type="button" :disabled="loading" @click="search(true)">搜索</button>
     </div>
     <div v-if="loading && files.length === 0" class="linear" />
     <div v-if="error" class="banner">
       <Icon name="error_outline" />
       <span>{{ error }}</span>
-      <button class="btn text" type="button" @click="searching ? search() : load(true)">重试</button>
+      <button class="btn text" type="button" @click="searching ? search(true) : load(true)">重试</button>
     </div>
     <PullRefresh ref="scroller" :refreshing="loading && files.length > 0" @refresh="refresh">
       <p v-if="files.length === 0 && !loading" class="empty">{{ searching ? "没有匹配的文件" : "还没有文件" }}</p>
       <FileWaterfall v-else :files="files" @open="openLibraryFile" />
       <div v-if="loadingMore" class="more"><span class="spinner" /></div>
-      <p v-else-if="!hasMore && !searching && files.length > 0" class="end">已经到底了</p>
+      <p v-else-if="!hasMore && files.length > 0" class="end">已经到底了</p>
     </PullRefresh>
   </section>
 </template>

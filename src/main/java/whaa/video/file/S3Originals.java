@@ -19,6 +19,7 @@ import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.Delete;
@@ -66,14 +67,39 @@ class S3Originals implements Originals {
 
     @Override
     public byte[] get(String key) {
+        try (StoredObject object = open(key)) {
+            return object.body().readAllBytes();
+        } catch (IOException ex) {
+            throw new IllegalStateException("Stored file content could not be read", ex);
+        }
+    }
+
+    @Override
+    public StoredObject open(String key) {
         try {
-            return client.getObjectAsBytes(GetObjectRequest.builder().bucket(bucket).key(key).build())
-                    .asByteArray();
+            var response = client.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build());
+            Long length = response.response().contentLength();
+            return new StoredObject(length == null ? -1 : length, response);
         } catch (NoSuchKeyException ex) {
             throw new IllegalArgumentException("Stored file content is missing", ex);
         } catch (S3Exception ex) {
             if (ex.statusCode() == 404) {
                 throw new IllegalArgumentException("Stored file content is missing", ex);
+            }
+            throw ex;
+        }
+    }
+
+    @Override
+    public boolean exists(String key) {
+        try {
+            client.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
+            return true;
+        } catch (NoSuchKeyException ex) {
+            return false;
+        } catch (S3Exception ex) {
+            if (ex.statusCode() == 404) {
+                return false;
             }
             throw ex;
         }

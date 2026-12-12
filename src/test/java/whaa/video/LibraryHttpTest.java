@@ -51,8 +51,8 @@ class LibraryHttpTest {
     }
 
     @Test
-    @DisplayName("带着登录的请求把到期时间改到这次请求之后的 72 小时")
-    void authenticatedRequestRenewsTheLogin() throws Exception {
+    @DisplayName("短时间内的请求不改写到期时间")
+    void aRequestInsideTheRenewIntervalKeepsTheDeadline() throws Exception {
         ResponseEntity<Map> login = postLogin("admin", "correct-password");
         Instant originalExpiry = Instant.parse((String) login.getBody().get("expiresAt"));
         Thread.sleep(1100);
@@ -60,14 +60,13 @@ class LibraryHttpTest {
         ResponseEntity<Map> home = home(tokenOf(login));
 
         assertThat(home.getStatusCode()).isEqualTo(HttpStatus.OK);
-        Instant renewed = Instant.parse(home.getHeaders().getFirst("X-Login-Expires-At"));
-        assertThat(renewed).isAfter(originalExpiry);
-        assertThat(renewed).isCloseTo(Instant.now().plus(72, ChronoUnit.HOURS), within(5, ChronoUnit.SECONDS));
+        Instant shown = Instant.parse(home.getHeaders().getFirst("X-Login-Expires-At"));
+        assertThat(shown).isEqualTo(originalExpiry);
     }
 
     @Test
-    @DisplayName("带着登录去访问别的地址，也会把到期时间改到这次请求之后的 72 小时")
-    void anyRequestCarryingTheLoginRenewsIt() throws Exception {
+    @DisplayName("短时间内访问别的地址，也不改写到期时间")
+    void anyRequestInsideTheRenewIntervalKeepsTheDeadline() throws Exception {
         ResponseEntity<Map> login = postLogin("admin", "correct-password");
         Instant originalExpiry = Instant.parse((String) login.getBody().get("expiresAt"));
         Thread.sleep(1100);
@@ -78,9 +77,8 @@ class LibraryHttpTest {
                 http.exchange("/registrations", HttpMethod.GET, new HttpEntity<>(headers), String.class);
 
         assertThat(other.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        Instant renewed = Instant.parse(other.getHeaders().getFirst("X-Login-Expires-At"));
-        assertThat(renewed).isAfter(originalExpiry);
-        assertThat(renewed).isCloseTo(Instant.now().plus(72, ChronoUnit.HOURS), within(5, ChronoUnit.SECONDS));
+        Instant shown = Instant.parse(other.getHeaders().getFirst("X-Login-Expires-At"));
+        assertThat(shown).isEqualTo(originalExpiry);
     }
 
     @Test
@@ -114,8 +112,8 @@ class LibraryHttpTest {
     }
 
     @Test
-    @DisplayName("没有文件和一级目录时首页是空的")
-    void homeIsEmpty() {
+    @DisplayName("没有一级目录时首页只带账号类型和空的目录列表")
+    void homeListsAccountAndDirectories() {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(tokenOf(postLogin("admin", "correct-password")));
 
@@ -123,7 +121,8 @@ class LibraryHttpTest {
                 http.exchange("/home", HttpMethod.GET, new HttpEntity<>(headers), Map.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(list(response, "files")).isEmpty();
+        assertThat(response.getBody()).doesNotContainKey("files");
+        assertThat(response.getBody().get("accountKind")).isEqualTo("ADMINISTRATOR");
         assertThat(list(response, "directories")).isEmpty();
     }
 
