@@ -6,9 +6,11 @@ import jakarta.persistence.ElementCollection;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.BatchSize;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.EnumType;
 import java.time.Instant;
@@ -20,7 +22,12 @@ import java.util.UUID;
 import whaa.video.directory.Directory;
 
 @Entity
-@Table(name = "library_file")
+@Table(
+        name = "library_file",
+        indexes = {
+            @Index(name = "library_file_ingested_at_idx", columnList = "ingested_at"),
+            @Index(name = "library_file_directory_ingested_idx", columnList = "directory_id, ingested_at")
+        })
 public class LibraryFile {
 
     @Id
@@ -51,8 +58,12 @@ public class LibraryFile {
     @Column(length = 255)
     private String contentExtension;
 
+    @BatchSize(size = 64)
     @ElementCollection(fetch = FetchType.EAGER)
-    @CollectionTable(name = "library_file_tag", joinColumns = @JoinColumn(name = "file_id"))
+    @CollectionTable(
+            name = "library_file_tag",
+            joinColumns = @JoinColumn(name = "file_id"),
+            indexes = @Index(name = "library_file_tag_text_idx", columnList = "tag_text"))
     @Column(name = "tag_text", nullable = false)
     private Set<String> tags = new HashSet<>();
 

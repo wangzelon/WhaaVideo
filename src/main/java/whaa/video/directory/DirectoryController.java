@@ -3,11 +3,14 @@ package whaa.video.directory;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -16,6 +19,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -62,24 +66,42 @@ public class DirectoryController {
     }
 
     @GetMapping("/directories/root")
-    public Map<String, Object> openRoot(HttpServletRequest request) {
-        return view(directories.findByRootTrue().orElseThrow(), request);
+    public Map<String, Object> openRoot(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size,
+            HttpServletRequest request) {
+        return view(directories.findByRootTrue().orElseThrow(), page, size, request);
     }
 
     @GetMapping("/directories/{id}")
-    public Map<String, Object> open(@PathVariable UUID id, HttpServletRequest request) {
-        return view(find(id), request);
+    public Map<String, Object> open(
+            @PathVariable UUID id,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size,
+            HttpServletRequest request) {
+        return view(find(id), page, size, request);
     }
 
-    private Map<String, Object> view(Directory directory, HttpServletRequest request) {
+    private Map<String, Object> view(Directory directory, int page, int size, HttpServletRequest request) {
         LoginToken login = (LoginToken) request.getAttribute(LoginTokenFilter.CURRENT_LOGIN);
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 200);
         List<Map<String, String>> children = DirectoryNames.byPinyin(directories.findByParent(directory)).stream()
                 .map(DirectoryNames::listed)
                 .toList();
-        List<Map<String, Object>> directFiles = files.findByDirectoryOrderByIngestedAtDesc(directory).stream()
+        Page<LibraryFile> found = files.findByDirectoryOrderByIngestedAtDesc(
+                directory, PageRequest.of(safePage, safeSize));
+        List<Map<String, Object>> directFiles = found.getContent().stream()
                 .map(file -> FileViews.listed(file, login))
                 .toList();
-        return Map.of("name", directory.name(), "files", directFiles, "directories", children);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("name", directory.name());
+        result.put("files", directFiles);
+        result.put("directories", children);
+        result.put("total", found.getTotalElements());
+        result.put("page", safePage);
+        result.put("size", safeSize);
+        return result;
     }
 
     @PatchMapping("/directories/{id}")

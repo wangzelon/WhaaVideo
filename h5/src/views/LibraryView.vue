@@ -23,11 +23,15 @@ interface Level {
   directoryId: string | null;
   files: LibraryFile[];
   directories: LibraryDirectory[];
+  fileTotal: number;
+  filePage: number;
+  fileSize: number;
 }
 
 const levels = ref<Level[]>([]);
 const error = ref("");
 const loading = ref(false);
+const loadingMore = ref(false);
 const working = ref(false);
 const bootFailed = ref(false);
 const level = computed(() => levels.value[levels.value.length - 1] ?? null);
@@ -123,12 +127,38 @@ async function guard<T>(action: () => Promise<T>, failure: string, conflict?: st
 }
 
 function readLevel(data: Record<string, unknown>, title: string, directoryId: string | null): Level {
+  const files = asRecords(data.files).map(asFile);
   return {
     title: String(data.name ?? title),
     directoryId,
-    files: asRecords(data.files).map(asFile),
+    files,
     directories: asRecords(data.directories).map(asDirectory),
+    fileTotal: Number(data.total ?? files.length) || 0,
+    filePage: Number(data.page ?? 0) || 0,
+    fileSize: Number(data.size ?? 50) || 50,
   };
+}
+
+async function loadMoreFiles(): Promise<void> {
+  const current = level.value;
+  if (!current?.directoryId || loadingMore.value || current.files.length >= current.fileTotal) return;
+  loadingMore.value = true;
+  const data = await guard(
+    () => api.get(`/directories/${current.directoryId}?page=${current.filePage + 1}&size=${current.fileSize}`),
+    "这一层没有加载完",
+  );
+  loadingMore.value = false;
+  if (!data || level.value?.directoryId !== current.directoryId) return;
+  const next = [...levels.value];
+  const more = readLevel(data, current.title, current.directoryId);
+  next[next.length - 1] = {
+    ...current,
+    files: [...current.files, ...more.files],
+    fileTotal: more.fileTotal,
+    filePage: more.filePage,
+    fileSize: more.fileSize,
+  };
+  levels.value = next;
 }
 
 async function refresh(): Promise<void> {
@@ -475,6 +505,15 @@ onMounted(() => void loadRoot());
             <Icon name="more_vert" />
           </button>
           </div>
+          <button
+            v-if="level.files.length < level.fileTotal"
+            class="btn text"
+            type="button"
+            :disabled="loadingMore"
+            @click="loadMoreFiles"
+          >
+            {{ loadingMore ? "加载中…" : "加载更多" }}
+          </button>
         </template>
       </template>
     </PullRefresh>

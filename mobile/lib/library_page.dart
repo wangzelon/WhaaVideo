@@ -32,6 +32,7 @@ class LibraryPageState extends State<LibraryPage> {
   final List<_Level> _stack = <_Level>[];
   String? _error;
   bool _loading = false;
+  bool _loadingMore = false;
   bool _working = false;
   bool _bootFailed = false;
 
@@ -90,6 +91,41 @@ class LibraryPageState extends State<LibraryPage> {
       _loading = false;
       _bootFailed = false;
     });
+  }
+
+  Future<void> _loadMoreFiles() async {
+    final level = _level;
+    if (level == null ||
+        level.directoryId == null ||
+        _loadingMore ||
+        level.files.length >= level.fileTotal) {
+      return;
+    }
+    setState(() => _loadingMore = true);
+    final data = await _run(
+      () => widget.api.get(
+        '/directories/${level.directoryId}',
+        queryParameters: <String, String>{
+          'page': '${level.filePage + 1}',
+          'size': '${level.fileSize}',
+        },
+      ),
+      failure: '这一层没有加载完',
+    );
+    if (!mounted) return;
+    if (data != null && _level?.directoryId == level.directoryId) {
+      final more = _Level.fromJson(
+        data,
+        title: level.title,
+        directoryId: level.directoryId,
+      );
+      setState(() {
+        _stack[_stack.length - 1] = level.appendFiles(more);
+        _loadingMore = false;
+      });
+      return;
+    }
+    setState(() => _loadingMore = false);
   }
 
   Future<void> _open(LibraryDirectory directory) async {
@@ -625,6 +661,11 @@ class LibraryPageState extends State<LibraryPage> {
     return [
       for (final directory in level.directories) _directoryTile(directory),
       for (final file in level.files) _fileTile(file),
+      if (level.files.length < level.fileTotal)
+        ListTile(
+          title: Text(_loadingMore ? '加载中…' : '加载更多'),
+          onTap: _loadingMore ? null : _loadMoreFiles,
+        ),
     ];
   }
 
@@ -742,37 +783,59 @@ class _Level {
     required this.title,
     required this.files,
     required this.directories,
+    required this.fileTotal,
+    required this.filePage,
+    required this.fileSize,
     this.directoryId,
   });
 
   final String title;
   final List<LibraryFile> files;
   final List<LibraryDirectory> directories;
+  final int fileTotal;
+  final int filePage;
+  final int fileSize;
   final String? directoryId;
 
   factory _Level.fromJson(
     Map<String, dynamic> json, {
     required String title,
     String? directoryId,
-  }) =>
-      _Level(
-        title: json['name'] as String? ?? title,
-        files: (json['files'] as List<dynamic>? ?? [])
-            .map((value) => LibraryFile.fromJson(value as Map<String, dynamic>))
-            .toList(),
-        directories: (json['directories'] as List<dynamic>? ?? [])
-            .map((value) =>
-                LibraryDirectory.fromJson(value as Map<String, dynamic>))
-            .toList(),
-        directoryId: directoryId,
-      );
+  }) {
+    final files = (json['files'] as List<dynamic>? ?? [])
+        .map((value) => LibraryFile.fromJson(value as Map<String, dynamic>))
+        .toList();
+    return _Level(
+      title: json['name'] as String? ?? title,
+      files: files,
+      directories: (json['directories'] as List<dynamic>? ?? [])
+          .map((value) =>
+              LibraryDirectory.fromJson(value as Map<String, dynamic>))
+          .toList(),
+      fileTotal: (json['total'] as num?)?.toInt() ?? files.length,
+      filePage: (json['page'] as num?)?.toInt() ?? 0,
+      fileSize: (json['size'] as num?)?.toInt() ?? 50,
+      directoryId: directoryId,
+    );
+  }
 
   _Level withFile(LibraryFile saved) => _Level(
         title: title,
-        files: files
-            .map((file) => file.id == saved.id ? saved : file)
-            .toList(),
+        files: files.map((file) => file.id == saved.id ? saved : file).toList(),
         directories: directories,
+        fileTotal: fileTotal,
+        filePage: filePage,
+        fileSize: fileSize,
+        directoryId: directoryId,
+      );
+
+  _Level appendFiles(_Level more) => _Level(
+        title: title,
+        files: <LibraryFile>[...files, ...more.files],
+        directories: directories,
+        fileTotal: more.fileTotal,
+        filePage: more.filePage,
+        fileSize: more.fileSize,
         directoryId: directoryId,
       );
 }

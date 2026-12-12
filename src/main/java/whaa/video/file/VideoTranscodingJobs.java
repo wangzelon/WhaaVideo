@@ -34,21 +34,25 @@ public class VideoTranscodingJobs {
     private final LibraryFileRepository files;
     private final Originals originals;
     private final TaskExecutor executor;
+    private final TaskExecutor posters;
     private final String ffmpeg;
     private final long timeoutMinutes;
     private final TranscodeHwMode hwMode;
     private final Set<UUID> queued = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> posterQueued = ConcurrentHashMap.newKeySet();
 
     public VideoTranscodingJobs(
             LibraryFileRepository files,
             Originals originals,
             @Qualifier("videoTranscodingExecutor") TaskExecutor executor,
+            @Qualifier("videoPosterExecutor") TaskExecutor posters,
             @Value("${whaa.video.ffmpeg-path:ffmpeg}") String ffmpeg,
             @Value("${whaa.video.transcode-timeout-minutes:1440}") long timeoutMinutes,
             @Value("${whaa.video.transcode-hw:auto}") String transcodeHw) {
         this.files = files;
         this.originals = originals;
         this.executor = executor;
+        this.posters = posters;
         this.ffmpeg = ffmpeg;
         this.timeoutMinutes = timeoutMinutes;
         this.hwMode = TranscodeHwMode.parse(transcodeHw);
@@ -103,10 +107,10 @@ public class VideoTranscodingJobs {
                         .filter(path -> path.getFileName().toString().matches("segment-[0-9]{5,}\\.ts"))
                         .sorted(Comparator.comparing(path -> path.getFileName().toString()))
                         .toList()) {
-                    originals.put(prefix + artifact.getFileName(), Files.readAllBytes(artifact));
+                    putFile(prefix + artifact.getFileName(), artifact);
                 }
             }
-            originals.put(prefix + "index.m3u8", Files.readAllBytes(manifest));
+            putFile(prefix + "index.m3u8", manifest);
             try {
                 originals.put(prefix + "poster.jpg", extractPosterBytes(input, work));
             } catch (InterruptedException ex) {
@@ -132,6 +136,32 @@ public class VideoTranscodingJobs {
             log.warn("Video transcode failed for {}: {}", id, detail);
         } finally {
             deleteTree(work);
+        }
+    }
+
+    /**
+     * Builds a missing poster off the request thread. Older videos transcoded
+     * before posters existed hit this once; the next request then streams the file.
+     */
+    public void schedulePoster(LibraryFile file) {
+        if (file == null || !file.watchable() || file.playbackKey() == null) {
+            return;
+        }
+        String key = file.playbackKey() + "poster.jpg";
+        if (originals.exists(key) || !posterQueued.add(file.id())) {
+            return;
+        }
+        try {
+            posters.execute(() -> {
+                try {
+                    ensurePoster(file);
+                } finally {
+                    posterQueued.remove(file.id());
+                }
+            });
+        } catch (RuntimeException ex) {
+            posterQueued.remove(file.id());
+            log.warn("Could not queue poster extraction for {}", file.id());
         }
     }
 
@@ -386,6 +416,13 @@ public class VideoTranscodingJobs {
                 default -> throw new IllegalArgumentException(
                         "Unsupported whaa.video.transcode-hw value: " + raw + " (use auto, cpu, or nvenc)");
             };
+        }
+    }
+
+    private void putFile(String key, Path path) throws IOException {
+        long size = Files.size(path);
+        try (var input = Files.newInputStream(path)) {
+            originals.put(key, input, size);
         }
     }
 

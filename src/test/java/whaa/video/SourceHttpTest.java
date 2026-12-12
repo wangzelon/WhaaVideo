@@ -427,7 +427,7 @@ class SourceHttpTest {
 
     private ResponseEntity<Map<String, Object>> home(String token) {
         return http.exchange(
-                "/home",
+                "/files?size=200",
                 HttpMethod.GET,
                 new HttpEntity<>(headers(token, null)),
                 new ParameterizedTypeReference<>() {});

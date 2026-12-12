@@ -5,8 +5,10 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -22,10 +24,15 @@ public class LoginTokenFilter extends OncePerRequestFilter {
 
     private final LoginTokenRepository tokens;
     private final LoginDeadline deadline;
+    private final Duration renewInterval;
 
-    public LoginTokenFilter(LoginTokenRepository tokens, LoginDeadline deadline) {
+    public LoginTokenFilter(
+            LoginTokenRepository tokens,
+            LoginDeadline deadline,
+            @Value("${whaa.login.renew-interval:PT1M}") Duration renewInterval) {
         this.tokens = tokens;
         this.deadline = deadline;
+        this.renewInterval = renewInterval.isNegative() ? Duration.ZERO : renewInterval;
     }
 
     @Override
@@ -44,10 +51,7 @@ public class LoginTokenFilter extends OncePerRequestFilter {
         if (open) {
             request.setAttribute(CURRENT_LOGIN, token);
             if (!endsCurrentLogin(request)) {
-                Instant expiresAt = deadline.fromNow();
-                token.renew(expiresAt);
-                tokens.save(token);
-                response.setHeader("X-Login-Expires-At", expiresAt.toString());
+                response.setHeader("X-Login-Expires-At", renewIfDue(token).toString());
             }
         }
         if (open && requiresAdministrator(request) && token.account().kind() != AccountKind.ADMINISTRATOR) {
@@ -55,6 +59,30 @@ public class LoginTokenFilter extends OncePerRequestFilter {
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    /**
+     * Writes a new deadline only after the stored one has fallen behind a fresh
+     * 72-hour window by the renew interval. A burst of playback requests then
+     * keeps the same row instead of updating it on every segment.
+     */
+    private Instant renewIfDue(LoginToken token) {
+        Instant fresh = deadline.fromNow();
+        Instant current = token.expiresAt();
+        if (current != null && !current.isBefore(fresh.minus(renewSkew()))) {
+            return current;
+        }
+        token.renew(fresh);
+        tokens.save(token);
+        return fresh;
+    }
+
+    private Duration renewSkew() {
+        Duration halfLife = deadline.lifetime().dividedBy(2);
+        if (halfLife.isZero() || halfLife.isNegative()) {
+            return Duration.ofMillis(1);
+        }
+        return renewInterval.compareTo(halfLife) < 0 ? renewInterval : halfLife;
     }
 
     private static boolean endsCurrentLogin(HttpServletRequest request) {

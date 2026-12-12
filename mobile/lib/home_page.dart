@@ -56,9 +56,13 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _onScroll() {
-    if (!_hasMore || _loading || _loadingMore || _searching) return;
+    if (!_hasMore || _loading || _loadingMore) return;
     if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 240) {
-      _load(reset: false);
+      if (_searching) {
+        _search(reset: false);
+      } else {
+        _load(reset: false);
+      }
     }
   }
 
@@ -119,30 +123,49 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _search() async {
+  Future<void> _search({required bool reset}) async {
     final query = _query.text.trim();
     if (query.isEmpty) {
       await _load(reset: true);
       return;
     }
-    setState(() {
-      _loading = true;
-      _error = null;
-      _searching = true;
-      _hasMore = false;
-    });
+    if (reset) {
+      if (_loading) return;
+      setState(() {
+        _loading = true;
+        _error = null;
+        _searching = true;
+        _page = 0;
+        _hasMore = true;
+      });
+    } else {
+      if (_loadingMore || !_hasMore) return;
+      setState(() => _loadingMore = true);
+    }
+    final page = reset ? 0 : _page + 1;
     try {
-      final result = await widget.api
-          .get('/search', queryParameters: {'text': query});
-      final files = (result['files'] as List<dynamic>? ?? [])
+      final result = await widget.api.get('/search', queryParameters: {
+        'text': query,
+        'page': '$page',
+        'size': '$_pageSize',
+      });
+      final batch = (result['files'] as List<dynamic>? ?? [])
           .map((value) => LibraryFile.fromJson(value as Map<String, dynamic>))
           .toList();
+      final total = (result['total'] as num?)?.toInt() ?? batch.length;
       if (!mounted) return;
       setState(() {
-        _files
-          ..clear()
-          ..addAll(files);
-        _total = files.length;
+        if (reset) {
+          _files
+            ..clear()
+            ..addAll(batch);
+        } else {
+          _files.addAll(batch);
+        }
+        _page = page;
+        _total = total;
+        _hasMore = _files.length < _total && batch.isNotEmpty;
+        _error = null;
       });
     } on MobileApiException catch (exception) {
       if (exception.expired) {
@@ -153,7 +176,12 @@ class _HomePageState extends State<HomePage> {
     } catch (_) {
       if (mounted) setState(() => _error = '无法连接服务器，请稍后重试');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadingMore = false;
+        });
+      }
     }
   }
 
@@ -178,7 +206,7 @@ class _HomePageState extends State<HomePage> {
                     child: TextField(
                       controller: _query,
                       textInputAction: TextInputAction.search,
-                      onSubmitted: (_) => _search(),
+                      onSubmitted: (_) => _search(reset: true),
                       decoration: const InputDecoration(
                         hintText: '搜索文件名或标签',
                         prefixIcon: Icon(Icons.search),
@@ -189,7 +217,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(width: 8),
                   FilledButton(
-                    onPressed: _loading ? null : _search,
+                    onPressed: _loading ? null : () => _search(reset: true),
                     child: const Text('搜索'),
                   ),
                 ],
@@ -201,7 +229,8 @@ class _HomePageState extends State<HomePage> {
                 leading: const Icon(Icons.error_outline),
                 title: Text(_error!),
                 trailing: TextButton(
-                  onPressed: () => _searching ? _search() : _load(reset: true),
+                  onPressed: () =>
+                      _searching ? _search(reset: true) : _load(reset: true),
                   child: const Text('重试'),
                 ),
               ),
@@ -246,10 +275,7 @@ class _HomePageState extends State<HomePage> {
                                 ),
                               ),
                             ),
-                          if (!_hasMore &&
-                              !_searching &&
-                              _files.isNotEmpty &&
-                              !_loadingMore)
+                          if (!_hasMore && _files.isNotEmpty && !_loadingMore)
                             const Padding(
                               padding: EdgeInsets.symmetric(vertical: 12),
                               child: Center(child: Text('已经到底了')),

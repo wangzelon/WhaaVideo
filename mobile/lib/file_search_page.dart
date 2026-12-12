@@ -21,12 +21,17 @@ class FileSearchPage extends StatefulWidget {
 }
 
 class _FileSearchPageState extends State<FileSearchPage> {
+  static const _pageSize = 50;
+
   final _query = TextEditingController();
   late final MobileApi _api =
       MobileApi(baseUrl: widget.apiBaseUrl, token: widget.token);
   List<LibraryFile>? _files;
   String? _error;
   bool _loading = false;
+  bool _loadingMore = false;
+  int _page = 0;
+  int _total = 0;
 
   @override
   void dispose() {
@@ -34,26 +39,43 @@ class _FileSearchPageState extends State<FileSearchPage> {
     super.dispose();
   }
 
-  Future<void> _search() async {
+  Future<void> _search({required bool reset}) async {
     final query = _query.text.trim();
     if (query.isEmpty) {
       setState(() {
         _files = null;
         _error = null;
+        _total = 0;
+        _page = 0;
       });
       return;
     }
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (reset) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    } else {
+      if (_loadingMore || _files == null || _files!.length >= _total) return;
+      setState(() => _loadingMore = true);
+    }
+    final page = reset ? 0 : _page + 1;
     try {
-      final result =
-          await _api.get('/search', queryParameters: {'text': query});
-      final files = (result['files'] as List<dynamic>? ?? [])
+      final result = await _api.get('/search', queryParameters: {
+        'text': query,
+        'page': '$page',
+        'size': '$_pageSize',
+      });
+      final batch = (result['files'] as List<dynamic>? ?? [])
           .map((file) => LibraryFile.fromJson(file as Map<String, dynamic>))
           .toList();
-      if (mounted) setState(() => _files = files);
+      final total = (result['total'] as num?)?.toInt() ?? batch.length;
+      if (!mounted) return;
+      setState(() {
+        _files = reset ? batch : <LibraryFile>[..._files ?? [], ...batch];
+        _page = page;
+        _total = total;
+      });
     } on MobileApiException catch (exception) {
       if (exception.statusCode == 401) {
         await widget.onUnauthorized();
@@ -63,7 +85,12 @@ class _FileSearchPageState extends State<FileSearchPage> {
     } catch (_) {
       if (mounted) setState(() => _error = '无法连接服务器，请稍后重试');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadingMore = false;
+        });
+      }
     }
   }
 
@@ -89,7 +116,7 @@ class _FileSearchPageState extends State<FileSearchPage> {
                       controller: _query,
                       autofocus: true,
                       textInputAction: TextInputAction.search,
-                      onSubmitted: (_) => _search(),
+                      onSubmitted: (_) => _search(reset: true),
                       decoration: const InputDecoration(
                         labelText: '文件名或标签',
                         hintText: '输入文字搜索整棵目录树',
@@ -100,7 +127,7 @@ class _FileSearchPageState extends State<FileSearchPage> {
                   ),
                   const SizedBox(width: 8),
                   FilledButton(
-                    onPressed: _loading ? null : _search,
+                    onPressed: _loading ? null : () => _search(reset: true),
                     child: const Text('搜索'),
                   ),
                 ],
@@ -125,11 +152,20 @@ class _FileSearchPageState extends State<FileSearchPage> {
     if (files.isEmpty) {
       return const Center(child: Text('没有匹配的文件'));
     }
+    final hasMore = files.length < _total;
     return ListView.separated(
       padding: const EdgeInsets.all(12),
-      itemCount: files.length,
+      itemCount: files.length + (hasMore ? 1 : 0),
       separatorBuilder: (_, __) => const Divider(height: 1),
-      itemBuilder: (context, index) => _fileTile(files[index]),
+      itemBuilder: (context, index) {
+        if (index == files.length) {
+          return ListTile(
+            title: Text(_loadingMore ? '加载中…' : '加载更多'),
+            onTap: _loadingMore ? null : () => _search(reset: false),
+          );
+        }
+        return _fileTile(files[index]);
+      },
     );
   }
 

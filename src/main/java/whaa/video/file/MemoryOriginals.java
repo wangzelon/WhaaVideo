@@ -1,5 +1,6 @@
 package whaa.video.file;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -27,11 +28,26 @@ class MemoryOriginals implements Originals {
 
     @Override
     public byte[] get(String key) {
+        return read(key).clone();
+    }
+
+    @Override
+    public StoredObject open(String key) {
+        byte[] body = read(key).clone();
+        return new StoredObject(body.length, new ByteArrayInputStream(body));
+    }
+
+    @Override
+    public boolean exists(String key) {
+        return stored.containsKey(key);
+    }
+
+    private byte[] read(String key) {
         byte[] body = stored.get(key);
         if (body == null) {
             throw new IllegalArgumentException("Stored file content is missing");
         }
-        return body.clone();
+        return body;
     }
 
     @Override

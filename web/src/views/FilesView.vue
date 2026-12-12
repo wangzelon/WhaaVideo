@@ -38,7 +38,6 @@ const pageSize = ref(
 );
 const page = ref(0);
 const total = ref(0);
-const searchResults = ref<LibraryFile[] | null>(null);
 const pageCount = computed(() =>
   Math.max(1, Math.ceil(total.value / pageSize.value)),
 );
@@ -47,7 +46,7 @@ function changePageSize(): void {
   localStorage.setItem("whaa-page-size", String(pageSize.value));
   page.value = 0;
   if (searching.value) {
-    applySearchPage();
+    void loadSearch();
     return;
   }
   void load();
@@ -120,7 +119,6 @@ async function load(): Promise<void> {
     files.value = body.files;
     total.value = body.total;
     searching.value = false;
-    searchResults.value = null;
     schedulePoll();
   } catch (caught) {
     error.value = messageOf(caught, "文件没有加载");
@@ -134,37 +132,15 @@ async function goPage(next: number): Promise<void> {
   if (bounded === page.value) return;
   page.value = bounded;
   if (searching.value) {
-    applySearchPage();
+    await loadSearch("搜索结果没有刷新");
     return;
   }
   await load();
 }
 
-function applySearchPage(): void {
-  const all = searchResults.value ?? [];
-  total.value = all.length;
-  files.value = all.slice(
-    page.value * pageSize.value,
-    (page.value + 1) * pageSize.value,
-  );
-  schedulePoll();
-}
-
 async function refresh(): Promise<void> {
   if (searching.value) {
-    loading.value = true;
-    error.value = "";
-    try {
-      const body = await api.get<{ files: LibraryFile[] }>(
-        `/search?text=${encodeURIComponent(searchText.value)}`,
-      );
-      searchResults.value = body.files;
-      applySearchPage();
-    } catch (caught) {
-      error.value = messageOf(caught, "搜索结果没有刷新");
-    } finally {
-      loading.value = false;
-    }
+    await loadSearch("搜索结果没有刷新");
     return;
   }
   await load();
@@ -225,34 +201,38 @@ async function upload(event: Event): Promise<void> {
   }
 }
 
+async function loadSearch(failure = "没有搜到"): Promise<void> {
+  loading.value = true;
+  error.value = "";
+  try {
+    const body = await api.get<FilePage>(
+      `/search?text=${encodeURIComponent(searchText.value)}&page=${page.value}&size=${pageSize.value}`,
+    );
+    files.value = body.files;
+    total.value = body.total;
+    schedulePoll();
+  } catch (caught) {
+    error.value = messageOf(caught, failure);
+  } finally {
+    loading.value = false;
+  }
+}
+
 async function runSearch(): Promise<void> {
   const text = query.value.trim();
   if (!text) {
     error.value = "请输入要搜索的文字";
     return;
   }
-  loading.value = true;
-  error.value = "";
-  try {
-    const body = await api.get<{ files: LibraryFile[] }>(
-      `/search?text=${encodeURIComponent(text)}`,
-    );
-    searchResults.value = body.files;
-    searching.value = true;
-    searchText.value = text;
-    page.value = 0;
-    applySearchPage();
-  } catch (caught) {
-    error.value = messageOf(caught, "没有搜到");
-  } finally {
-    loading.value = false;
-  }
+  searchText.value = text;
+  searching.value = true;
+  page.value = 0;
+  await loadSearch();
 }
 
 function clearSearch(): void {
   query.value = "";
   searchText.value = "";
-  searchResults.value = null;
   page.value = 0;
   void load();
 }
@@ -652,7 +632,6 @@ watch(
     page.value = 0;
     query.value = "";
     searchText.value = "";
-    searchResults.value = null;
     void load();
   },
 );

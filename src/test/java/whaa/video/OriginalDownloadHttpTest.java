@@ -114,7 +114,7 @@ class OriginalDownloadHttpTest {
         assertThat(download(admin, fileId).getStatusCode()).isEqualTo(HttpStatus.OK);
 
         ResponseEntity<Map<String, Object>> home = http.exchange(
-                "/home",
+                "/files?size=200",
                 HttpMethod.GET,
                 new HttpEntity<>(headers(admin, null)),
                 new ParameterizedTypeReference<>() {});
