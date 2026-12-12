@@ -16,12 +16,55 @@ interface DirectoryTarget {
   name: string;
 }
 
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
+const storedPageSize = Number(localStorage.getItem("whaa-page-size"));
+
 const path = ref<DirectoryItem[]>([]);
 const children = ref<DirectoryItem[]>([]);
 const files = ref<LibraryFile[]>([]);
 const loading = ref(false);
 const busy = ref(false);
 const error = ref("");
+const pageSize = ref(PAGE_SIZE_OPTIONS.includes(storedPageSize) ? storedPageSize : 10);
+const directoryPage = ref(0);
+const filePage = ref(0);
+
+const directoryPageCount = computed(() =>
+  Math.max(1, Math.ceil(children.value.length / pageSize.value)),
+);
+const filePageCount = computed(() =>
+  Math.max(1, Math.ceil(files.value.length / pageSize.value)),
+);
+const visibleDirectories = computed(() => pageOf(children.value, directoryPage.value));
+const visibleFiles = computed(() => pageOf(files.value, filePage.value));
+
+function pageOf<T>(items: T[], page: number): T[] {
+  const start = page * pageSize.value;
+  return items.slice(start, start + pageSize.value);
+}
+
+function resetPages(): void {
+  directoryPage.value = 0;
+  filePage.value = 0;
+}
+
+function clampPages(): void {
+  directoryPage.value = Math.min(directoryPage.value, directoryPageCount.value - 1);
+  filePage.value = Math.min(filePage.value, filePageCount.value - 1);
+}
+
+function changePageSize(): void {
+  localStorage.setItem("whaa-page-size", String(pageSize.value));
+  resetPages();
+}
+
+function goDirectoryPage(next: number): void {
+  directoryPage.value = Math.min(Math.max(next, 0), directoryPageCount.value - 1);
+}
+
+function goFilePage(next: number): void {
+  filePage.value = Math.min(Math.max(next, 0), filePageCount.value - 1);
+}
 
 const createOpen = ref(false);
 const newDirectoryName = ref("");
@@ -45,6 +88,7 @@ async function load(): Promise<void> {
       : await api.get<Level>("/directories/root");
     children.value = level.directories;
     files.value = level.files;
+    clampPages();
   } catch (caught) {
     error.value = messageOf(caught, "目录没有加载");
   } finally {
@@ -54,16 +98,19 @@ async function load(): Promise<void> {
 
 function goHome(): void {
   path.value = [];
+  resetPages();
   void load();
 }
 
 function goTo(index: number): void {
   path.value = path.value.slice(0, index + 1);
+  resetPages();
   void load();
 }
 
 function open(directory: DirectoryItem): void {
   path.value = [...path.value, directory];
+  resetPages();
   void load();
 }
 
@@ -159,7 +206,10 @@ async function confirmDelete(): Promise<void> {
   try {
     await api.delete(`/directories/${target.id}`);
     deleteTarget.value = null;
-    if (opened.value?.id === target.id) path.value = path.value.slice(0, -1);
+    if (opened.value?.id === target.id) {
+      path.value = path.value.slice(0, -1);
+      resetPages();
+    }
     emit("notice", "目录已删除");
     await load();
   } catch (caught) {
@@ -232,7 +282,7 @@ void load();
             </thead>
             <tbody>
               <tr
-                v-for="directory in children"
+                v-for="directory in visibleDirectories"
                 :key="directory.id"
                 class="clickable"
                 @click="open(directory)"
@@ -273,6 +323,35 @@ void load();
           </table>
         </div>
         <p v-else-if="!loading" class="empty">这一层没有下级目录</p>
+        <div v-if="children.length" class="pagination">
+          <label class="page-size">
+            每页
+            <select v-model.number="pageSize" @change="changePageSize">
+              <option v-for="option in PAGE_SIZE_OPTIONS" :key="option" :value="option">
+                {{ option }} 条
+              </option>
+            </select>
+          </label>
+          <button
+            class="btn"
+            type="button"
+            :disabled="loading || directoryPage === 0"
+            @click="goDirectoryPage(directoryPage - 1)"
+          >
+            上一页
+          </button>
+          <span class="muted small">
+            第 {{ directoryPage + 1 }} / {{ directoryPageCount }} 页 · 共 {{ children.length }} 个
+          </span>
+          <button
+            class="btn"
+            type="button"
+            :disabled="loading || directoryPage >= directoryPageCount - 1"
+            @click="goDirectoryPage(directoryPage + 1)"
+          >
+            下一页
+          </button>
+        </div>
       </div>
 
       <div>
@@ -287,7 +366,7 @@ void load();
               </tr>
             </thead>
             <tbody>
-              <tr v-for="file in files" :key="file.id">
+              <tr v-for="file in visibleFiles" :key="file.id">
                 <td class="name">
                   {{ file.name }}
                   <span v-if="file.videoStatus === 'PENDING'" class="badge warn">转码中</span>
@@ -304,6 +383,35 @@ void load();
           </table>
         </div>
         <p v-else-if="!loading" class="empty">这一层还没有文件</p>
+        <div v-if="files.length" class="pagination">
+          <label class="page-size">
+            每页
+            <select v-model.number="pageSize" @change="changePageSize">
+              <option v-for="option in PAGE_SIZE_OPTIONS" :key="'file-' + option" :value="option">
+                {{ option }} 条
+              </option>
+            </select>
+          </label>
+          <button
+            class="btn"
+            type="button"
+            :disabled="loading || filePage === 0"
+            @click="goFilePage(filePage - 1)"
+          >
+            上一页
+          </button>
+          <span class="muted small">
+            第 {{ filePage + 1 }} / {{ filePageCount }} 页 · 共 {{ files.length }} 个
+          </span>
+          <button
+            class="btn"
+            type="button"
+            :disabled="loading || filePage >= filePageCount - 1"
+            @click="goFilePage(filePage + 1)"
+          >
+            下一页
+          </button>
+        </div>
       </div>
     </div>
   </section>
